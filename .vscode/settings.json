@@ -1,0 +1,20 @@
+{
+    "python.languageServer": "Pylance",
+    "python.analysis.typeCheckingMode": "basic",
+    "python.analysis.diagnosticSeverityOverrides": {
+        "reportMissingModuleSource": "none",
+        "reportShadowedImports": "none"
+    },
+    "python.terminal.activateEnvironment": false,
+    "micropico.openOnStart": true,
+    "python.analysis.typeshedPaths": [
+        "~/.micropico-stubs/micropython-rp2-rpi_pico_w-stubs==1.28.0.post4"
+    ],
+    "python.analysis.extraPaths": [
+        "",
+        "/home/sushrut/.vscode/extensions/joedevivo.vscode-circuitpython-0.2.0-linux-x64/stubs",
+        "/home/sushrut/.config/Code/User/globalStorage/joedevivo.vscode-circuitpython/bundle/20260528/adafruit-circuitpython-bundle-py-20260528/lib",
+        "~/.micropico-stubs/micropython-rp2-rpi_pico_w-stubs==1.28.0.post4"
+    ],
+    "circuitpython.board.version": null
+}

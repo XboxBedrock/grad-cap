@@ -1,0 +1,12 @@
+[
+    {
+        "type": "image",
+        "file": "cmulogo",
+        "frame_time": 1000
+    },
+    {
+        "type": "image",
+        "file": "grizzly",
+        "frame_time": 1000
+    }
+]

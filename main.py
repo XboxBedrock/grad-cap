@@ -1,10 +1,13 @@
 import _thread
+import gc
 import math
 import micropython
 from time import sleep_ms
 from machine import Pin
+import ujson
 from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
 from hub75.effects import render_plasma_frame, render_fire_frame, render_spiral_frame, render_balatro_frame
+from image import Slideshow
 
 # CONFIGURATION
 
@@ -46,14 +49,6 @@ WARP_AMOUNT = 12
 # Global driver
 driver = None
 
-# Effect buffers (allocated on first use)
-_rgb_buffer = None
-_fire_buffer = None
-_spiral_tables = None
-
-# Effect control state
-_running = False
-_effect_mode = None
 
 def bit_length(n: int) -> int:
     length = 0
@@ -81,165 +76,6 @@ def _init():
     )
     print("Ready!")
 
-def _ensure_buffers():
-    global _rgb_buffer, _fire_buffer
-    if _rgb_buffer is None:
-        _rgb_buffer = bytearray(WIDTH * HEIGHT * 3)
-        _fire_buffer = bytearray(WIDTH * HEIGHT)
-
-def _ensure_spiral_tables():
-    global _spiral_tables
-    if _spiral_tables is not None:
-        return
-
-    center_x = WIDTH // 2
-    center_y = HEIGHT // 2
-    angle_table = bytearray(WIDTH * HEIGHT)
-    radius_table = bytearray(WIDTH * HEIGHT)
-
-    max_radius = math.sqrt(center_x * center_x + center_y * center_y)
-    two_pi = 2 * math.pi
-
-    for y in range(HEIGHT):
-        for x in range(WIDTH):
-            dx = x - center_x
-            dy = y - center_y
-            pixel_index = y * WIDTH + x
-
-            angle = math.atan2(dy, dx)
-            angle_table[pixel_index] = int((angle + math.pi) * 255 / two_pi)
-
-            radius = math.sqrt(dx * dx + dy * dy)
-            radius_table[pixel_index] = int(radius * 255 / max_radius)
-
-    _spiral_tables = (angle_table, radius_table)
-
-def _init_fire():
-    assert _fire_buffer is not None
-    for i in range(len(_fire_buffer)):
-        _fire_buffer[i] = 0
-    for x in range(WIDTH):
-        _fire_buffer[(HEIGHT - 1) * WIDTH + x] = 36
-
-@micropython.native
-def _render_effect(mode, rgb_buffer, fire_buffer, frame_time):
-    """Render a single frame of the given effect."""
-    current_spin_speed = SPIN_SPEED
-    current_warp_amount = WARP_AMOUNT
-
-    if mode == 'balatro':
-        angle_table, radius_table = _spiral_tables # type: ignore
-        render_balatro_frame(
-            angle_table,
-            radius_table,
-            rgb_buffer,
-            WIDTH,
-            HEIGHT,
-            frame_time,
-            current_spin_speed,
-            current_warp_amount
-        )
-    elif mode == 'plasma':
-        render_plasma_frame(rgb_buffer, WIDTH, HEIGHT, frame_time & 0xFF)
-    elif mode == 'fire':
-        render_fire_frame(fire_buffer, rgb_buffer, WIDTH, HEIGHT, frame_time & 0xFF)
-    elif mode == 'spiral':
-        angle_table, radius_table = _spiral_tables # type: ignore
-        render_spiral_frame(
-            angle_table,
-            radius_table,
-            rgb_buffer,
-            WIDTH,
-            HEIGHT,
-            frame_time & 0xFF,
-            current_spin_speed
-        )
-
-@micropython.native
-def _effect_loop():
-    global _running
-
-    assert driver is not None
-    assert _rgb_buffer is not None
-    assert _fire_buffer is not None
-
-    rgb_buffer = _rgb_buffer
-    fire_buffer = _fire_buffer
-    frame_time = 0
-    cycle_index = 0
-    cycle_frame_count = 0
-
-    while _running:
-        mode = _effect_mode
-
-        # Handle cycling mode
-        if mode == 'cycle':
-            # Switch effect every CYCLE_INTERVAL_MS (approx, based on frame count)
-            # Assuming ~60fps, 10 seconds = ~600 frames
-            if cycle_frame_count >= 600:
-                cycle_frame_count = 0
-                cycle_index = (cycle_index + 1) % len(_cycle_effects)
-                # Re-init fire buffer when switching to fire
-                if _cycle_effects[cycle_index] == 'fire':
-                    _init_fire()
-            current_effect = _cycle_effects[cycle_index]
-            cycle_frame_count += 1
-        else:
-            current_effect = mode
-
-        _render_effect(current_effect, rgb_buffer, fire_buffer, frame_time)
-
-        driver.load_rgb888(rgb_buffer)
-        driver.flip()
-        frame_time += 1
-
-    driver.clear()
-    driver.flip()
-
-def _start_effect(mode):
-    global _running, _effect_mode
-
-    if _running:
-        _running = False
-        sleep_ms(100)
-
-    _ensure_buffers()
-    if mode in ('balatro', 'spiral'):
-        _ensure_spiral_tables()
-    if mode == 'fire':
-        _init_fire()
-
-    _effect_mode = mode
-    _running = True
-    _thread.start_new_thread(_effect_loop, ())
-
-def balatro():
-    _init()
-    _start_effect('balatro')
-    print("Balatro started.")
-
-def plasma():
-    _init()
-    _start_effect('plasma')
-    print("Plasma started.")
-
-def fire():
-    _init()
-    _start_effect('fire')
-    print("Fire started.")
-
-def spiral():
-    _init()
-    _start_effect('spiral')
-    print("Spiral started.")
-
-def stop():
-    global _running
-    if not _running:
-        return
-    _running = False
-    sleep_ms(100)
-    print("Stopped.")
 
 def brightness(value: float | None = None):
     """Get or set display brightness (0.0 - 1.0)."""
@@ -303,54 +139,21 @@ def refresh_rate(target_refresh_rate: float | None = None):
         actual = driver.set_target_refresh_rate(target_refresh_rate)
         print(f"Refresh rate set to {actual:.1f} Hz")
 
-# Cycle settings
-CYCLE_INTERVAL_MS = 10000
-_cycle_effects = ['balatro', 'plasma', 'fire', 'spiral']
-
-def cycle():
-    global _running, _effect_mode
-    _init()
-
-    if _running:
-        stop()
-
-    _ensure_buffers()
-    _ensure_spiral_tables()
-    _init_fire()
-
-    _effect_mode = 'cycle'
-    _running = True
-    _thread.start_new_thread(_effect_loop, ())
-    print("Cycling effects every 10 seconds. Call stop() to end.")
-
-def print_pinout():
-    address_bit_count = bit_length(HEIGHT // 2 - 1)
-
-    def create_address_pinout(address_index):
-        return f'    {ord("A") + address_index:c}: GPIO {address_index + BASE_ADDRESS_PIN}'
-
-    pinout = f"""Pinout:
-    R1: GPIO {BASE_DATA_PIN}
-    G1: GPIO {BASE_DATA_PIN + 1}
-    B1: GPIO {BASE_DATA_PIN + 2}
-    R2: GPIO {BASE_DATA_PIN + 3}
-    G2: GPIO {BASE_DATA_PIN + 4}
-    B2: GPIO {BASE_DATA_PIN + 5}
-    CLK: GPIO {BASE_CLOCK_PIN}
-    LAT: GPIO {BASE_CLOCK_PIN + 1}
-    OE: GPIO {OUTPUT_ENABLE_PIN}
-{'\n'.join(create_address_pinout(address_index) for address_index in range(address_bit_count))}
-    """
-
-    print(pinout)
-
-print("=== HUB75 Interactive Demo ===")
-print("Commands: print_pinout(), cycle(), balatro(), plasma(), fire(), spiral(), stop(), brightness(0.0-1.0), blanking_time(ns), gamma(n), refresh_rate(hz)")
 
 
-cycle()
+_init()
+
+gc.collect()
+
+with  open("images.json", "r") as f:
+    config = ujson.load(f)
+
+ss = Slideshow(config)
 
 while True:
-    sleep_ms(1000)
+    image = ss.next()
+    data = image.load()
+    driver.load_rgb888(data)
+    driver.flip()
+    sleep_ms(image.frame_time)
 
-print_pinout()

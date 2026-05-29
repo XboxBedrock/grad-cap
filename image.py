@@ -1,75 +1,99 @@
 import gc
+import os
 
 
 class Image:
     def __init__(self, path: str, frame_time: int):
         self.path = path
-        self.bytearr = None
         self.frame_time = frame_time
+        self.frame_size = os.stat(path)[6]
 
-    def load(self) -> bytearray:
-        if (self.bytearr is not None) and len(self.bytearr) > 0:
-            return self.bytearr
-        
+    def load_into(self, buffer: bytearray) -> int:
         with open(self.path, "rb") as f:
-            self.bytearr = bytearray(f.read())
-            return self.bytearr
-        
+            view = memoryview(buffer)[:self.frame_size]
+            return f.readinto(view)
+
+    def is_complete(self) -> bool:
+        return True
+
     def unload(self):
-        self.bytearr = None
+        pass
 
 class GifImage(Image):
-    def __init__(self, path: str, frame_count: int, frame_delay: int):
+    def __init__(self, path: str, frame_count: int, frame_delay: int, repeat: int = 1):
         super().__init__(path, frame_delay)
-        self.frames = []
         self.frame_count = frame_count
         self.frame_delay = frame_delay
+        self.repeat = max(1, repeat)
+        self.frame_size = os.stat(path)[6] // frame_count
+        self._frame_index = 0
+        self._loops_done = 0
+        self._file = None
 
-    def load(self) -> list[bytearray]:
-        if len(self.frames) > 0:
-            return self.frames
-        
-        with open(self.path, "rb") as f:
-            for _ in range(self.frame_count):
-                frame_data = bytearray(f.read(64 * 64 * 3))
-                self.frames.append(frame_data)
-        
-        return self.frames
+    def load_into(self, buffer: bytearray) -> int:
+        if self._file is None:
+            self._file = open(self.path, "rb")
+
+        view = memoryview(buffer)[:self.frame_size]
+        bytes_read = self._file.readinto(view)
+        self._frame_index += 1
+
+        if self._frame_index >= self.frame_count:
+            self._loops_done += 1
+            if self._loops_done >= self.repeat:
+                self.unload()
+            else:
+                self._frame_index = 0
+                if self._file is not None:
+                    self._file.seek(0)
+
+        return bytes_read
     
     def unload(self):
-        # GC should deal with this
-        self.frames = []
+        if self._file is not None:
+            self._file.close()
+            self._file = None
+        self._frame_index = 0
+        self._loops_done = 0
+
+    def is_complete(self) -> bool:
+        return self._frame_index == 0 and self._loops_done == 0
 
 
 class Slideshow:
     def __init__(self, jsonData: list[dict]):
         self.images = []
         self.counter = -1
+        self.current = None
         for item in jsonData:
             if item["type"] == "image":
                 self.images.append(Image(f"binaries/{item['file']}.bin", item["frame_time"]))
             elif item["type"] == "gif":
-                self.images.append(GifImage(f"binaries/{item['file']}.bin", item["frame_count"], item["frame_delay"]))\
+                self.images.append(
+                    GifImage(
+                        f"binaries/{item['file']}.bin",
+                        item["frame_count"],
+                        item["frame_delay"],
+                        item.get("repeat", 1),
+                    )
+                )
+
+        self.buffer_size = max(image.frame_size for image in self.images)
+        self.buffer = bytearray(self.buffer_size)
     
     def _fetch_next(self) -> Image | GifImage:
         self.counter = (self.counter + 1) % len(self.images)
         gc.collect()
         return self.images[self.counter]
-    
-    def _cache_next(self):
-        self.images[(self.counter + 1) % len(self.images)].load()
-    
-    def _unload_last(self):
-        if ((self.counter + 1) % len(self.images)) != self.counter:
-            self.images[self.counter].unload()
 
     def next(self) -> Image | GifImage:
-        self._unload_last()
-        next = self._fetch_next()
-        #this is redundant but needed for first run
-        print(gc.mem_free())
-        # gc.collect()
-        # next.load()
+        if self.current is None:
+            self.current = self._fetch_next()
 
-        # self._cache_next()
-        return next
+        self.current.load_into(self.buffer)
+
+        if self.current.is_complete():
+            self.current.unload()
+            self.current = None
+
+        return self.images[self.counter]

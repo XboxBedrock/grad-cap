@@ -142,6 +142,7 @@ def refresh_rate(target_refresh_rate: float | None = None):
 
 
 _init()
+assert driver is not None
 
 gc.collect()
 
@@ -152,8 +153,7 @@ ss = Slideshow(config)
 
 while True:
     image = ss.next()
-    data = image.load()
-    driver.load_rgb888(data)
+    driver.load_rgb888(ss.buffer)
     driver.flip()
     sleep_ms(image.frame_time)
 

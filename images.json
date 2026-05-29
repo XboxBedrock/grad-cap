@@ -1,12 +1,19 @@
 [
     {
+        "type": "gif",
+        "file": "nyan-cat",
+        "frame_delay": 100,
+        "frame_count": 12,
+        "repeat": 10
+    },
+    {
         "type": "image",
         "file": "cmulogo",
-        "frame_time": 1000
+        "frame_time": 5000
     },
     {
         "type": "image",
         "file": "grizzly",
-        "frame_time": 1000
+        "frame_time": 5000
     }
 ]

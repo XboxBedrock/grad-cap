@@ -1,31 +1,10 @@
 import math
 import micropython
 from time import sleep_ms
-from urandom import random
+import urandom as random
 from array import array
 
 from hub75.driver import Hub75Driver
-
-
-def copy_pixel(
-    output: memoryview,
-    upcoming: memoryview,
-    row_bytes: int,
-    x: int,
-    y: int,
-    src_x: int | None = None,
-    src_y: int | None = None,
-):
-    if src_x is None:
-        src_x = x
-    if src_y is None:
-        src_y = y
-
-    src = row_bytes * src_y + src_x * 3
-    dst = row_bytes * y + x * 3
-    output[dst] = upcoming[src]
-    output[dst + 1] = upcoming[src + 1]
-    output[dst + 2] = upcoming[src + 2]
 
 
 def check_pixel_equal(current: memoryview, upcoming: memoryview, row_bytes: int, x: int, y: int) -> bool:
@@ -35,6 +14,272 @@ def check_pixel_equal(current: memoryview, upcoming: memoryview, row_bytes: int,
             current[idx + 2] == upcoming[idx + 2])
 
 
+@micropython.viper
+def viper_slide_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, offset: int):
+    row_bytes = width * 3
+    for y in range(height):
+        row_base = y * row_bytes
+        for x in range(width):
+            dst = row_base + x * 3
+            if x + offset < width:
+                src = row_base + (x + offset) * 3
+                out_ptr[dst] = cur_ptr[src]
+                out_ptr[dst + 1] = cur_ptr[src + 1]
+                out_ptr[dst + 2] = cur_ptr[src + 2]
+            else:
+                src = row_base + (x - (width - offset)) * 3
+                out_ptr[dst] = nxt_ptr[src]
+                out_ptr[dst + 1] = nxt_ptr[src + 1]
+                out_ptr[dst + 2] = nxt_ptr[src + 2]
+
+
+@micropython.viper
+def viper_diagonal_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, off_x: int, off_y: int):
+    row_bytes = width * 3
+    for y in range(height):
+        row_base = y * row_bytes
+        for x in range(width):
+            dst = row_base + x * 3
+            if x + off_x < width and y + off_y < height:
+                src = (y + off_y) * row_bytes + (x + off_x) * 3
+                out_ptr[dst] = cur_ptr[src]
+                out_ptr[dst + 1] = cur_ptr[src + 1]
+                out_ptr[dst + 2] = cur_ptr[src + 2]
+            else:
+                src_x = x - (width - off_x)
+                src_y = y - (height - off_y)
+                src = src_y * row_bytes + src_x * 3
+                out_ptr[dst] = nxt_ptr[src]
+                out_ptr[dst + 1] = nxt_ptr[src + 1]
+                out_ptr[dst + 2] = nxt_ptr[src + 2]
+
+
+@micropython.viper
+def viper_split_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, offset: int):
+    row_bytes = width * 3
+    mid = height // 2
+    for y in range(height):
+        row_base = y * row_bytes
+        for x in range(width):
+            dst = row_base + x * 3
+            if y < mid:
+                if x + offset < width:
+                    src = row_base + (x + offset) * 3
+                    out_ptr[dst] = cur_ptr[src]
+                    out_ptr[dst + 1] = cur_ptr[src + 1]
+                    out_ptr[dst + 2] = cur_ptr[src + 2]
+                else:
+                    src = row_base + (x - (width - offset)) * 3
+                    out_ptr[dst] = nxt_ptr[src]
+                    out_ptr[dst + 1] = nxt_ptr[src + 1]
+                    out_ptr[dst + 2] = nxt_ptr[src + 2]
+            else:
+                if x >= offset:
+                    src = row_base + (x - offset) * 3
+                    out_ptr[dst] = cur_ptr[src]
+                    out_ptr[dst + 1] = cur_ptr[src + 1]
+                    out_ptr[dst + 2] = cur_ptr[src + 2]
+                else:
+                    src = row_base + (x + (width - offset)) * 3
+                    out_ptr[dst] = nxt_ptr[src]
+                    out_ptr[dst + 1] = nxt_ptr[src + 1]
+                    out_ptr[dst + 2] = nxt_ptr[src + 2]
+
+
+@micropython.viper
+def viper_checker_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, offset: int, tile: int):
+    row_bytes = width * 3
+    for y in range(height):
+        row_base = y * row_bytes
+        tile_y = y // tile
+        for x in range(width):
+            tile_x = x // tile
+            dst = row_base + x * 3
+            if ((tile_x + tile_y) & 1) == 0:
+                if x + offset < width:
+                    src = row_base + (x + offset) * 3
+                    out_ptr[dst] = cur_ptr[src]
+                    out_ptr[dst + 1] = cur_ptr[src + 1]
+                    out_ptr[dst + 2] = cur_ptr[src + 2]
+                else:
+                    src = row_base + (x - (width - offset)) * 3
+                    out_ptr[dst] = nxt_ptr[src]
+                    out_ptr[dst + 1] = nxt_ptr[src + 1]
+                    out_ptr[dst + 2] = nxt_ptr[src + 2]
+            else:
+                if x >= offset:
+                    src = row_base + (x - offset) * 3
+                    out_ptr[dst] = cur_ptr[src]
+                    out_ptr[dst + 1] = cur_ptr[src + 1]
+                    out_ptr[dst + 2] = cur_ptr[src + 2]
+                else:
+                    src = row_base + (x + (width - offset)) * 3
+                    out_ptr[dst] = nxt_ptr[src]
+                    out_ptr[dst + 1] = nxt_ptr[src + 1]
+                    out_ptr[dst + 2] = nxt_ptr[src + 2]
+
+
+@micropython.viper
+def viper_bands_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, step: int, steps: int, band_height: int, band_stagger: int):
+    row_bytes = width * 3
+    for y in range(height):
+        band_index = y // band_height
+        local_step = step - band_index * band_stagger
+        if local_step <= 0:
+            offset = 0
+        else:
+            if local_step > steps:
+                local_step = steps
+            offset = (width * local_step) // steps
+
+        row_base = y * row_bytes
+        for x in range(width):
+            dst = row_base + x * 3
+            if x + offset < width:
+                src = row_base + (x + offset) * 3
+                out_ptr[dst] = cur_ptr[src]
+                out_ptr[dst + 1] = cur_ptr[src + 1]
+                out_ptr[dst + 2] = cur_ptr[src + 2]
+            else:
+                src = row_base + (x - (width - offset)) * 3
+                out_ptr[dst] = nxt_ptr[src]
+                out_ptr[dst + 1] = nxt_ptr[src + 1]
+                out_ptr[dst + 2] = nxt_ptr[src + 2]
+
+
+@micropython.viper
+def viper_spiral_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, offset: int, ring_cutoff: int):
+    row_bytes = width * 3
+    for y in range(height):
+        row_base = y * row_bytes
+        for x in range(width):
+            ring = x
+            if y < ring:
+                ring = y
+            if (width - 1 - x) < ring:
+                ring = width - 1 - x
+            if (height - 1 - y) < ring:
+                ring = height - 1 - y
+
+            dst = row_base + x * 3
+            if ring < ring_cutoff:
+                if x + offset < width:
+                    src = row_base + (x + offset) * 3
+                    out_ptr[dst] = cur_ptr[src]
+                    out_ptr[dst + 1] = cur_ptr[src + 1]
+                    out_ptr[dst + 2] = cur_ptr[src + 2]
+                else:
+                    src = row_base + (x - (width - offset)) * 3
+                    out_ptr[dst] = nxt_ptr[src]
+                    out_ptr[dst + 1] = nxt_ptr[src + 1]
+                    out_ptr[dst + 2] = nxt_ptr[src + 2]
+            else:
+                out_ptr[dst] = nxt_ptr[dst]
+                out_ptr[dst + 1] = nxt_ptr[dst + 1]
+                out_ptr[dst + 2] = nxt_ptr[dst + 2]
+
+
+@micropython.viper
+def viper_curtain_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, offset: int):
+    row_bytes = width * 3
+    mid = width // 2
+    for y in range(height):
+        row_base = y * row_bytes
+        for x in range(width):
+            dst = row_base + x * 3
+            if x < mid:
+                if x + offset < mid:
+                    src = row_base + (x + offset) * 3
+                    out_ptr[dst] = cur_ptr[src]
+                    out_ptr[dst + 1] = cur_ptr[src + 1]
+                    out_ptr[dst + 2] = cur_ptr[src + 2]
+                else:
+                    out_ptr[dst] = nxt_ptr[dst]
+                    out_ptr[dst + 1] = nxt_ptr[dst + 1]
+                    out_ptr[dst + 2] = nxt_ptr[dst + 2]
+            else:
+                if x >= mid + offset:
+                    src = row_base + (x - offset) * 3
+                    out_ptr[dst] = cur_ptr[src]
+                    out_ptr[dst + 1] = cur_ptr[src + 1]
+                    out_ptr[dst + 2] = cur_ptr[src + 2]
+                else:
+                    out_ptr[dst] = nxt_ptr[dst]
+                    out_ptr[dst + 1] = nxt_ptr[dst + 1]
+                    out_ptr[dst + 2] = nxt_ptr[dst + 2]
+
+
+@micropython.viper
+def viper_wave_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, step: int, steps: int, wave_period: int, wave_delay: int):
+    row_bytes = width * 3
+    for y in range(height):
+        local_step = step - (y % wave_period) * wave_delay
+        if local_step <= 0:
+            offset = 0
+        else:
+            if local_step > steps:
+                local_step = steps
+            offset = (width * local_step) // steps
+
+        row_base = y * row_bytes
+        for x in range(width):
+            dst = row_base + x * 3
+            if x + offset < width:
+                src = row_base + (x + offset) * 3
+                out_ptr[dst] = cur_ptr[src]
+                out_ptr[dst + 1] = cur_ptr[src + 1]
+                out_ptr[dst + 2] = cur_ptr[src + 2]
+            else:
+                src = row_base + (x - (width - offset)) * 3
+                out_ptr[dst] = nxt_ptr[src]
+                out_ptr[dst + 1] = nxt_ptr[src + 1]
+                out_ptr[dst + 2] = nxt_ptr[src + 2]
+
+
+@micropython.viper
+def viper_slice_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, slice_width: int, threshold: int, rank_ptr: ptr16):
+    row_bytes = width * 3
+    for y in range(height):
+        row_base = y * row_bytes
+        for x in range(width):
+            slice_idx = x // slice_width
+            dst = row_base + x * 3
+            if int(rank_ptr[slice_idx]) < threshold:
+                out_ptr[dst] = nxt_ptr[dst]
+                out_ptr[dst + 1] = nxt_ptr[dst + 1]
+                out_ptr[dst + 2] = nxt_ptr[dst + 2]
+            else:
+                out_ptr[dst] = cur_ptr[dst]
+                out_ptr[dst + 1] = cur_ptr[dst + 1]
+                out_ptr[dst + 2] = cur_ptr[dst + 2]
+
+
+@micropython.viper
+def viper_noise_init(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int) -> int:
+    row_bytes = width * 3
+    unchanged = 0
+    for y in range(height):
+        row_base = y * row_bytes
+        for x in range(width):
+            idx = row_base + x * 3
+            out_ptr[idx] = cur_ptr[idx]
+            out_ptr[idx + 1] = cur_ptr[idx + 1]
+            out_ptr[idx + 2] = cur_ptr[idx + 2]
+            if (cur_ptr[idx] == nxt_ptr[idx] and
+                    cur_ptr[idx + 1] == nxt_ptr[idx + 1] and
+                    cur_ptr[idx + 2] == nxt_ptr[idx + 2]):
+                unchanged += 1
+    return unchanged
+
+
+@micropython.viper
+def viper_noise_set(out_ptr: ptr8, nxt_ptr: ptr8, idx: int):
+    out_ptr[idx] = nxt_ptr[idx]
+    out_ptr[idx + 1] = nxt_ptr[idx + 1]
+    out_ptr[idx + 2] = nxt_ptr[idx + 2]
+
+
+@micropython.native
 def slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -43,28 +288,26 @@ def slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
         offset = (width * step) // steps
-        for y in range(height):
-            row_base = y * row_bytes
-            for x in range(width):
-                if x + offset < width:
-                    copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
-                else:
-                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
+        viper_slide_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def diagonal_slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -73,29 +316,27 @@ def diagonal_slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
         off_x = (width * step) // steps
         off_y = (height * step) // steps
-        for y in range(height):
-            row_base = y * row_bytes
-            for x in range(width):
-                if x + off_x < width and y + off_y < height:
-                    copy_pixel(out, cur, row_bytes, x, y, x + off_x, y + off_y)
-                else:
-                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - off_x), y - (height - off_y))
+        viper_diagonal_frame(out_ptr, cur_ptr, nxt_ptr, width, height, off_x, off_y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def split_slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -104,35 +345,27 @@ def split_slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
     mid = height // 2
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
         offset = (width * step) // steps
-        for y in range(height):
-            row_base = y * row_bytes
-            for x in range(width):
-                if y < mid:
-                    if x + offset < width:
-                        copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
-                    else:
-                        copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
-                else:
-                    if x >= offset:
-                        copy_pixel(out, cur, row_bytes, x, y, x - offset, y)
-                    else:
-                        copy_pixel(out, nxt, row_bytes, x, y, x + (width - offset), y)
+        viper_split_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def checker_slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -141,37 +374,27 @@ def checker_slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
     tile: int = 8,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
         offset = (width * step) // steps
-        for y in range(height):
-            row_base = y * row_bytes
-            tile_y = y // tile
-            for x in range(width):
-                tile_x = x // tile
-                if (tile_x + tile_y) % 2 == 0:
-                    if x + offset < width:
-                        copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
-                    else:
-                        copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
-                else:
-                    if x >= offset:
-                        copy_pixel(out, cur, row_bytes, x, y, x - offset, y)
-                    else:
-                        copy_pixel(out, nxt, row_bytes, x, y, x + (width - offset), y)
+        viper_checker_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset, tile)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def bands_slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -180,7 +403,7 @@ def bands_slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
     band_height: int = 4,
     band_stagger: int = 2,
 ):
@@ -188,30 +411,19 @@ def bands_slide_transition(
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
-        for y in range(height):
-            band_index = y // band_height
-            local_step = step - band_index * band_stagger
-            if local_step <= 0:
-                offset = 0
-            else:
-                if local_step > steps:
-                    local_step = steps
-                offset = (width * local_step) // steps
-
-            row_base = y * row_bytes
-            for x in range(width):
-                if x + offset < width:
-                    copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
-                else:
-                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
+        viper_bands_frame(out_ptr, cur_ptr, nxt_ptr, width, height, step, steps, band_height, band_stagger)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def spiral_slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -220,42 +432,28 @@ def spiral_slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
     max_ring = min(width, height) // 2
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
         ring_cutoff = (max_ring * step) // steps
         offset = (width * step) // steps
-        for y in range(height):
-            row_base = y * row_bytes
-            for x in range(width):
-                ring = x
-                if y < ring:
-                    ring = y
-                if width - 1 - x < ring:
-                    ring = width - 1 - x
-                if height - 1 - y < ring:
-                    ring = height - 1 - y
-
-                dst = row_base + x * 3
-                if ring < ring_cutoff:
-                    if x + offset < width:
-                            copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
-                    else:
-                            copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
-                else:
-                        copy_pixel(out, nxt, row_bytes, x, y)
+        viper_spiral_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset, ring_cutoff)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def curtain_slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -264,35 +462,27 @@ def curtain_slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
     mid = width // 2
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
         offset = (mid * step) // steps
-        for y in range(height):
-            row_base = y * row_bytes
-            for x in range(width):
-                if x < mid:
-                    if x + offset < mid:
-                        copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
-                    else:
-                        copy_pixel(out, nxt, row_bytes, x, y)
-                else:
-                    if x >= mid + offset:
-                        copy_pixel(out, cur, row_bytes, x, y, x - offset, y)
-                    else:
-                        copy_pixel(out, nxt, row_bytes, x, y)
+        viper_curtain_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def wave_slide_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -301,7 +491,7 @@ def wave_slide_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
     wave_period: int = 8,
     wave_delay: int = 2,
 ):
@@ -309,28 +499,19 @@ def wave_slide_transition(
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
 
     for step in range(1, steps + 1):
-        for y in range(height):
-            local_step = step - (y % wave_period) * wave_delay
-            if local_step <= 0:
-                offset = 0
-            else:
-                if local_step > steps:
-                    local_step = steps
-                offset = (width * local_step) // steps
-
-            for x in range(width):
-                if x + offset < width:
-                    copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
-                else:
-                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
+        viper_wave_frame(out_ptr, cur_ptr, nxt_ptr, width, height, step, steps, wave_period, wave_delay)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
+@micropython.native
 def slice_shuffle_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -339,7 +520,7 @@ def slice_shuffle_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
     slice_width: int = 4,
 ):
     cur = memoryview(current)
@@ -358,16 +539,14 @@ def slice_shuffle_transition(
     for i in range(slice_count):
         rank[order[i]] = i
 
+    rank_buf = array('h', rank)
+    out_ptr = out
+    cur_ptr = cur
+    nxt_ptr = nxt
+
     for step_index in range(1, steps + 1):
         threshold = (slice_count * step_index) // steps
-        for y in range(height):
-            row_base = y * row_bytes
-            for x in range(width):
-                slice_idx = x // slice_width
-                if rank[slice_idx] < threshold:
-                    copy_pixel(out, nxt, row_bytes, x, y)
-                else:
-                    copy_pixel(out, cur, row_bytes, x, y)
+        viper_slice_frame(out_ptr, cur_ptr, nxt_ptr, width, height, slice_width, threshold, rank_buf)
 
         driver.load_rgb888(output)
         driver.flip()
@@ -648,6 +827,7 @@ def iter_pixels(width: int, height: int, seed: int):
         idx = (idx + step) % total
 
 
+@micropython.native
 def noise_transition(
     driver: Hub75Driver,
     current: bytearray,
@@ -656,19 +836,14 @@ def noise_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 15,
+    delay_ms: int = 25,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
     row_bytes = width * 3
 
-    unchanged_pixels = 0
-    for y in range(height):
-        for x in range(width):
-            copy_pixel(out, cur, row_bytes, x, y)
-            if check_pixel_equal(cur, nxt, row_bytes, x, y):
-                unchanged_pixels += 1
+    unchanged_pixels = viper_noise_init(out, cur, nxt, width, height)
 
     total = width * height
     pixels_per_frame = max(1, (total - unchanged_pixels) // max(1, steps))
@@ -678,7 +853,8 @@ def noise_transition(
     for x, y in iter_pixels(width, height, seed):
         if check_pixel_equal(out, nxt, row_bytes, x, y):
             continue
-        copy_pixel(out, nxt, row_bytes, x, y)
+        idx = row_bytes * y + x * 3
+        viper_noise_set(out, nxt, idx)
         pixels_changed += 1
 
         if pixels_changed % pixels_per_frame == 0:

@@ -70,13 +70,15 @@ from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
 from machine import Pin
 _init()
 
+from transtitions import TRANSITIONS
+
 import gc
-from time import sleep_ms
+from time import sleep_ms, ticks_ms, ticks_diff
 
 import ujson
 
 from image import Slideshow
-from transtitions import TRANSITIONS
+
 
 
 
@@ -159,11 +161,20 @@ gc.collect()
 
 print(gc.mem_free(), "bytes free before loading images")
 
+last_tick = ticks_ms()
+
 while True:
-    image = ss.next()
+    now = ticks_ms()
+    dt_ms = ticks_diff(now, last_tick)
+    last_tick = now
+
+    image = ss.next(dt_ms)
     driver.load_rgb888(ss.working_buffer)
     driver.flip()
-    sleep_ms(image.frame_time)
+    if image.frame_time > 0:
+        sleep_ms(image.frame_time)
+    else:
+        sleep_ms(10)
 
     transition = getattr(image, "transition", None)
     if transition and ss.upcoming is not None and ss.current is None:

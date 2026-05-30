@@ -1,6 +1,6 @@
 import gc
 import os
-
+import math
 
 class Image:
     def __init__(self, path: str, frame_time: int, transition: str | None = None):
@@ -9,7 +9,7 @@ class Image:
         self.frame_size = os.stat(path)[6]
         self.transition = transition
 
-    def load_into(self, buffer: bytearray) -> int:
+    def load_into(self, buffer: bytearray, dt_ms: int = 0) -> int:
         with open(self.path, "rb") as f:
             view = memoryview(buffer)[:self.frame_size]
             return f.readinto(view)
@@ -22,6 +22,60 @@ class Image:
 
     def unload(self):
         pass
+
+class ScrollingImage(Image):
+    def __init__(
+        self,
+        path: str,
+        frame_time: int,
+        scroll_speed: float,
+        transition: str | None = None,
+    ):
+        super().__init__(path, frame_time, transition)
+        self.scroll_speed = scroll_speed
+        self._scroll_pos = 0.0
+
+        pixel_count = self.frame_size // 3
+        width = int(math.sqrt(pixel_count))
+        if width <= 0:
+            width = 1
+        height = pixel_count // width
+        if width * height * 3 != self.frame_size:
+            height = self.frame_size // (width * 3)
+
+        self.width = width
+        self.height = height
+        self.row_bytes = self.width * 3
+
+    def _load_at_offset(self, buffer: bytearray, offset: int) -> int:
+        mv = memoryview(buffer)
+        offset_bytes = (offset % self.width) * 3
+
+        with open(self.path, "rb") as f:
+            for y in range(self.height):
+                row_start = y * self.row_bytes
+                dst = row_start
+                if offset_bytes == 0:
+                    f.seek(row_start)
+                    f.readinto(mv[dst:dst + self.row_bytes])
+                else:
+                    f.seek(row_start + offset_bytes)
+                    first_len = self.row_bytes - offset_bytes
+                    f.readinto(mv[dst:dst + first_len])
+                    f.seek(row_start)
+                    f.readinto(mv[dst + first_len:dst + self.row_bytes])
+
+        return self.frame_size
+
+    def load_into(self, buffer: bytearray, dt_ms: int = 0) -> int:
+        offset = int(self._scroll_pos) % self.width
+        bytes_read = self._load_at_offset(buffer, offset)
+        self._scroll_pos += self.scroll_speed * (dt_ms / 1000.0)
+        return bytes_read
+
+    def load_preview(self, buffer: bytearray) -> int:
+        offset = int(self._scroll_pos) % self.width
+        return self._load_at_offset(buffer, offset)
 
 class GifImage(Image):
     def __init__(
@@ -41,7 +95,7 @@ class GifImage(Image):
         self._loops_done = 0
         self._file = None
 
-    def load_into(self, buffer: bytearray) -> int:
+    def load_into(self, buffer: bytearray, dt_ms: int = 0) -> int:
         if self._file is None:
             self._file = open(self.path, "rb")
 
@@ -74,6 +128,7 @@ class GifImage(Image):
 
     def is_complete(self) -> bool:
         return self._frame_index == 0 and self._loops_done == 0
+    
 
 
 class Slideshow:
@@ -90,6 +145,15 @@ class Slideshow:
                     Image(
                         f"binaries/{item['file']}.bin",
                         item["frame_time"],
+                        item.get("transition"),
+                    )
+                )
+            elif item["type"] == "scroll":
+                self.images.append(
+                    ScrollingImage(
+                        f"binaries/{item['file']}.bin",
+                        item.get("frame_time", 0),
+                        item["scroll_speed"],
                         item.get("transition"),
                     )
                 )
@@ -125,12 +189,12 @@ class Slideshow:
         self.upcoming = self.images[self.upcoming_index]
         self.upcoming.load_preview(self.upcoming_buffer)
 
-    def next(self) -> Image | GifImage:
+    def next(self, dt_ms: int) -> Image | GifImage:
         if self.current is None:
             self.current = self._fetch_next()
             self.current_index = self.counter
 
-        self.current.load_into(self.working_buffer)
+        self.current.load_into(self.working_buffer, dt_ms)
         current_image = self.current
 
         self._prepare_upcoming()

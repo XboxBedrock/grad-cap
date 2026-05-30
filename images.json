@@ -2,20 +2,21 @@
     {
         "type": "image",
         "file": "cmulogo",
-        "frame_time": 500,
+        "frame_time": 2000,
         "transition": "cube"
     },
     {
         "type": "image",
         "file": "grizzly",
         "frame_time": 2000,
-        "transition": "slide"
+        "transition": "noise"
     },
         {
         "type": "gif",
         "file": "nyan-cat",
         "frame_delay": 100,
         "frame_count": 12,
-        "repeat": 4
+        "repeat": 4,
+        "transition": "curtain"
     }
 ]

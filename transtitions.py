@@ -1,6 +1,8 @@
 import math
+import micropython
 from time import sleep_ms
 from urandom import random
+from array import array
 
 from hub75.driver import Hub75Driver
 
@@ -10,12 +12,21 @@ def copy_pixel(
     upcoming: memoryview,
     row_bytes: int,
     x: int,
-    y: int
+    y: int,
+    src_x: int | None = None,
+    src_y: int | None = None,
 ):
-    src = row_bytes*y + x*3
-    output[src] = upcoming[src]
-    output[src + 1] = upcoming[src + 1]
-    output[src + 2] = upcoming[src + 2]
+    if src_x is None:
+        src_x = x
+    if src_y is None:
+        src_y = y
+
+    src = row_bytes * src_y + src_x * 3
+    dst = row_bytes * y + x * 3
+    output[dst] = upcoming[src]
+    output[dst + 1] = upcoming[src + 1]
+    output[dst + 2] = upcoming[src + 2]
+
 
 def check_pixel_equal(current: memoryview, upcoming: memoryview, row_bytes: int, x: int, y: int) -> bool:
     idx = row_bytes*y + x*3
@@ -44,22 +55,15 @@ def slide_transition(
         for y in range(height):
             row_base = y * row_bytes
             for x in range(width):
-                dst = row_base + x * 3
                 if x + offset < width:
-                    src = row_base + (x + offset) * 3
-                    out[dst] = cur[src]
-                    out[dst + 1] = cur[src + 1]
-                    out[dst + 2] = cur[src + 2]
+                    copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
                 else:
-                    next_x = x - (width - offset)
-                    src = row_base + next_x * 3
-                    out[dst] = nxt[src]
-                    out[dst + 1] = nxt[src + 1]
-                    out[dst + 2] = nxt[src + 2]
+                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def diagonal_slide_transition(
     driver: Hub75Driver,
@@ -82,23 +86,15 @@ def diagonal_slide_transition(
         for y in range(height):
             row_base = y * row_bytes
             for x in range(width):
-                dst = row_base + x * 3
                 if x + off_x < width and y + off_y < height:
-                    src = (y + off_y) * row_bytes + (x + off_x) * 3
-                    out[dst] = cur[src]
-                    out[dst + 1] = cur[src + 1]
-                    out[dst + 2] = cur[src + 2]
+                    copy_pixel(out, cur, row_bytes, x, y, x + off_x, y + off_y)
                 else:
-                    src_x = x - (width - off_x)
-                    src_y = y - (height - off_y)
-                    src = src_y * row_bytes + src_x * 3
-                    out[dst] = nxt[src]
-                    out[dst + 1] = nxt[src + 1]
-                    out[dst + 2] = nxt[src + 2]
+                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - off_x), y - (height - off_y))
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def split_slide_transition(
     driver: Hub75Driver,
@@ -121,33 +117,21 @@ def split_slide_transition(
         for y in range(height):
             row_base = y * row_bytes
             for x in range(width):
-                dst = row_base + x * 3
                 if y < mid:
                     if x + offset < width:
-                        src = row_base + (x + offset) * 3
-                        out[dst] = cur[src]
-                        out[dst + 1] = cur[src + 1]
-                        out[dst + 2] = cur[src + 2]
+                        copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
                     else:
-                        src = row_base + (x - (width - offset)) * 3
-                        out[dst] = nxt[src]
-                        out[dst + 1] = nxt[src + 1]
-                        out[dst + 2] = nxt[src + 2]
+                        copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
                 else:
                     if x >= offset:
-                        src = row_base + (x - offset) * 3
-                        out[dst] = cur[src]
-                        out[dst + 1] = cur[src + 1]
-                        out[dst + 2] = cur[src + 2]
+                        copy_pixel(out, cur, row_bytes, x, y, x - offset, y)
                     else:
-                        src = row_base + (x + (width - offset)) * 3
-                        out[dst] = nxt[src]
-                        out[dst + 1] = nxt[src + 1]
-                        out[dst + 2] = nxt[src + 2]
+                        copy_pixel(out, nxt, row_bytes, x, y, x + (width - offset), y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def checker_slide_transition(
     driver: Hub75Driver,
@@ -172,33 +156,21 @@ def checker_slide_transition(
             tile_y = y // tile
             for x in range(width):
                 tile_x = x // tile
-                dst = row_base + x * 3
                 if (tile_x + tile_y) % 2 == 0:
                     if x + offset < width:
-                        src = row_base + (x + offset) * 3
-                        out[dst] = cur[src]
-                        out[dst + 1] = cur[src + 1]
-                        out[dst + 2] = cur[src + 2]
+                        copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
                     else:
-                        src = row_base + (x - (width - offset)) * 3
-                        out[dst] = nxt[src]
-                        out[dst + 1] = nxt[src + 1]
-                        out[dst + 2] = nxt[src + 2]
+                        copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
                 else:
                     if x >= offset:
-                        src = row_base + (x - offset) * 3
-                        out[dst] = cur[src]
-                        out[dst + 1] = cur[src + 1]
-                        out[dst + 2] = cur[src + 2]
+                        copy_pixel(out, cur, row_bytes, x, y, x - offset, y)
                     else:
-                        src = row_base + (x + (width - offset)) * 3
-                        out[dst] = nxt[src]
-                        out[dst + 1] = nxt[src + 1]
-                        out[dst + 2] = nxt[src + 2]
+                        copy_pixel(out, nxt, row_bytes, x, y, x + (width - offset), y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def bands_slide_transition(
     driver: Hub75Driver,
@@ -230,21 +202,15 @@ def bands_slide_transition(
 
             row_base = y * row_bytes
             for x in range(width):
-                dst = row_base + x * 3
                 if x + offset < width:
-                    src = row_base + (x + offset) * 3
-                    out[dst] = cur[src]
-                    out[dst + 1] = cur[src + 1]
-                    out[dst + 2] = cur[src + 2]
+                    copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
                 else:
-                    src = row_base + (x - (width - offset)) * 3
-                    out[dst] = nxt[src]
-                    out[dst + 1] = nxt[src + 1]
-                    out[dst + 2] = nxt[src + 2]
+                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def spiral_slide_transition(
     driver: Hub75Driver,
@@ -279,23 +245,16 @@ def spiral_slide_transition(
                 dst = row_base + x * 3
                 if ring < ring_cutoff:
                     if x + offset < width:
-                        src = row_base + (x + offset) * 3
-                        out[dst] = cur[src]
-                        out[dst + 1] = cur[src + 1]
-                        out[dst + 2] = cur[src + 2]
+                            copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
                     else:
-                        src = row_base + (x - (width - offset)) * 3
-                        out[dst] = nxt[src]
-                        out[dst + 1] = nxt[src + 1]
-                        out[dst + 2] = nxt[src + 2]
+                            copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
                 else:
-                    out[dst] = nxt[dst]
-                    out[dst + 1] = nxt[dst + 1]
-                    out[dst + 2] = nxt[dst + 2]
+                        copy_pixel(out, nxt, row_bytes, x, y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def curtain_slide_transition(
     driver: Hub75Driver,
@@ -318,31 +277,21 @@ def curtain_slide_transition(
         for y in range(height):
             row_base = y * row_bytes
             for x in range(width):
-                dst = row_base + x * 3
                 if x < mid:
                     if x + offset < mid:
-                        src = row_base + (x + offset) * 3
-                        out[dst] = cur[src]
-                        out[dst + 1] = cur[src + 1]
-                        out[dst + 2] = cur[src + 2]
+                        copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
                     else:
-                        out[dst] = nxt[dst]
-                        out[dst + 1] = nxt[dst + 1]
-                        out[dst + 2] = nxt[dst + 2]
+                        copy_pixel(out, nxt, row_bytes, x, y)
                 else:
                     if x >= mid + offset:
-                        src = row_base + (x - offset) * 3
-                        out[dst] = cur[src]
-                        out[dst + 1] = cur[src + 1]
-                        out[dst + 2] = cur[src + 2]
+                        copy_pixel(out, cur, row_bytes, x, y, x - offset, y)
                     else:
-                        out[dst] = nxt[dst]
-                        out[dst + 1] = nxt[dst + 1]
-                        out[dst + 2] = nxt[dst + 2]
+                        copy_pixel(out, nxt, row_bytes, x, y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def wave_slide_transition(
     driver: Hub75Driver,
@@ -371,23 +320,16 @@ def wave_slide_transition(
                     local_step = steps
                 offset = (width * local_step) // steps
 
-            row_base = y * row_bytes
             for x in range(width):
-                dst = row_base + x * 3
                 if x + offset < width:
-                    src = row_base + (x + offset) * 3
-                    out[dst] = cur[src]
-                    out[dst + 1] = cur[src + 1]
-                    out[dst + 2] = cur[src + 2]
+                    copy_pixel(out, cur, row_bytes, x, y, x + offset, y)
                 else:
-                    src = row_base + (x - (width - offset)) * 3
-                    out[dst] = nxt[src]
-                    out[dst + 1] = nxt[src + 1]
-                    out[dst + 2] = nxt[src + 2]
+                    copy_pixel(out, nxt, row_bytes, x, y, x - (width - offset), y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
+
 
 def slice_shuffle_transition(
     driver: Hub75Driver,
@@ -422,108 +364,279 @@ def slice_shuffle_transition(
             row_base = y * row_bytes
             for x in range(width):
                 slice_idx = x // slice_width
-                dst = row_base + x * 3
                 if rank[slice_idx] < threshold:
-                    out[dst] = nxt[dst]
-                    out[dst + 1] = nxt[dst + 1]
-                    out[dst + 2] = nxt[dst + 2]
+                    copy_pixel(out, nxt, row_bytes, x, y)
                 else:
-                    out[dst] = cur[dst]
-                    out[dst + 1] = cur[dst + 1]
-                    out[dst + 2] = cur[dst + 2]
+                    copy_pixel(out, cur, row_bytes, x, y)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
-def project_vertex(
-    x: float,
-    y: float,
-    z: float,
-    focal_length: float,
-    width: int,
-    height: int,
-) -> tuple[int, int] | None:
-    if z <= 0.0:
-        return None
+# Start of cube transtition
 
-    px = (x / z) * focal_length
-    py = (y / z) * focal_length
-    sx = int((px + 1.0) * (width - 1) * 0.5)
-    sy = int((py + 1.0) * (height - 1) * 0.5)
-    return sx, sy
+@micropython.viper
+def viper_pixel_span_correct(out_ptr: ptr8, width: int, height: int, row_bytes: int,
+                             source_ptr: ptr8, left_x: ptr16, right_x: ptr16,
+                             left_u: ptr32, right_u: ptr32,
+                             left_v: ptr32, right_v: ptr32,
+                             left_z: ptr32, right_z: ptr32):
+
+    max_x_bound = width - 1
+    max_y_bound = height - 1
+
+    for y in range(height):
+        lx = int(left_x[y])
+        rx = int(right_x[y])
+
+        if lx > rx or rx < 0 or lx >= width:
+            continue
+
+        if lx < 0:
+            lx = 0
+        if rx >= width:
+            rx = max_x_bound
+
+        span_width = rx - lx
+        if span_width <= 0:
+            span_width = 1
+
+        lu = int(left_u[y])
+        ru = int(right_u[y])
+        lv = int(left_v[y])
+        rv = int(right_v[y])
+        lz = int(left_z[y])
+        rz = int(right_z[y])
+
+        for x in range(lx, rx + 1):
+            t = ((x - lx) << 8) // span_width
+
+            u = lu + (((ru - lu) * t) >> 8)
+            v = lv + (((rv - lv) * t) >> 8)
+            z = lz + (((rz - lz) * t) >> 8)
+
+            if z <= 0:
+                z = 1
+
+            # z>> 1 rounding bias
+            tx = ((u << 8) + (z >> 1)) // z
+            ty = ((v << 8) + (z >> 1)) // z
+
+            # don't go out of bounds
+            if tx < 0:
+                tx = 0
+            if tx >= width:
+                tx = max_x_bound
+            if ty < 0:
+                ty = 0
+            if ty >= height:
+                ty = max_y_bound
+
+            src_idx = (ty * width * 3) + (tx * 3)
+            dst_idx = (y * row_bytes) + (x * 3)
+
+            out_ptr[dst_idx] = source_ptr[src_idx]
+            out_ptr[dst_idx + 1] = source_ptr[src_idx + 1]
+            out_ptr[dst_idx + 2] = source_ptr[src_idx + 2]
 
 
+@micropython.native
+def draw_perspective_quad(out, width: int, height: int, row_bytes: int,
+                          x0: int, y0: int, x1: int, y1: int, x2: int, y2: int, x3: int, y3: int,
+                          z0: int, z1: int, z2: int, z3: int, source_buf,
+                          left_x, right_x, left_u, right_u, left_v, right_v, left_z, right_z):
+
+    for i in range(height):
+        left_x[i] = width
+        right_x[i] = -1
+
+    w_scale = width << 16
+    h_scale = height << 16
+
+    u0 = 0
+    v0 = 0
+    u1 = w_scale // z1
+    v1 = 0
+    u2 = w_scale // z2
+    v2 = h_scale // z2
+    u3 = 0
+    v3 = h_scale // z3
+
+    iz0 = (1 << 24) // z0
+    iz1 = (1 << 24) // z1
+    iz2 = (1 << 24) // z2
+    iz3 = (1 << 24) // z3
+
+    def trace_perspective_edge(xa, ya, xb, yb, ua, va, za, ub, vb, zb):
+        if ya == yb:
+            return
+        if ya > yb:
+            xa, ya, xb, yb = xb, yb, xa, ya
+            ua, va, za, ub, vb, zb = ub, vb, zb, ua, va, za
+
+        dy = yb - ya
+        dx = xb - xa
+        du = ub - ua
+        dv = vb - va
+        dz = zb - za
+
+        for y in range(ya, yb + 1):
+            if 0 <= y < height:
+                step = ((y - ya) << 8) // dy
+                cur_x = xa + ((y - ya) * dx) // dy
+                cur_u = ua + ((du * step) >> 8)
+                cur_v = va + ((dv * step) >> 8)
+                cur_z = za + ((dz * step) >> 8)
+
+                if cur_x < left_x[y]:
+                    left_x[y] = cur_x
+                    left_u[y] = cur_u
+                    left_v[y] = cur_v
+                    left_z[y] = cur_z
+                if cur_x > right_x[y]:
+                    right_x[y] = cur_x
+                    right_u[y] = cur_u
+                    right_v[y] = cur_v
+                    right_z[y] = cur_z
+
+    trace_perspective_edge(x0, y0, x1, y1, u0, v0, iz0, u1, v1, iz1)
+    trace_perspective_edge(x1, y1, x2, y2, u1, v1, iz1, u2, v2, iz2)
+    trace_perspective_edge(x2, y2, x3, y3, u2, v2, iz2, u3, v3, iz3)
+    trace_perspective_edge(x3, y3, x0, y0, u3, v3, iz3, u0, v0, iz0)
+
+    viper_pixel_span_correct(out, width, height, row_bytes, source_buf,
+                             left_x, right_x, left_u, right_u, left_v, right_v, left_z, right_z)
+
+
+@micropython.viper
+def zero_canvas_viper(out_ptr: ptr8, size: int):
+    for i in range(size):
+        out_ptr[i] = 0
+
+
+@micropython.native
 def cube_transition(
-    driver: Hub75Driver,
-    current: bytearray,
-    upcoming: bytearray,
-    output: bytearray,
-    width: int,
-    height: int,
-    steps: int = 40,
-    delay_ms: int = 10,
+    driver, current: bytearray, upcoming: bytearray, output: bytearray,
+    width: int, height: int, steps: int = 30, delay_ms: int = 30,
 ):
     out = memoryview(output)
     row_bytes = width * 3
 
     z_offset = 3.0
-    focal_length = max(0.5, z_offset - 1.0)
+    focal_length = z_offset - 1.0
     min_scale = 0.7
 
     cube_vertices = [
-        [-1, -1, -1],  # 0
-        [ 1, -1, -1],  # 1
-        [ 1,  1, -1],  # 2
-        [-1,  1, -1],  # 3
-        [-1, -1,  1],  # 4
-        [ 1, -1,  1],  # 5
-        [ 1,  1,  1],  # 6
-        [-1,  1,  1]   # 7
+        [-1, -1, -1], [1, -1, -1], [1,  1, -1], [-1,  1, -1],
+        [-1, -1,  1], [1, -1,  1], [1,  1,  1], [-1,  1,  1]
     ]
 
-    for step in range(steps + 1):
+    proj_coords = array('h', [0] * 16)
+    proj_depths = array('i', [0] * 8)
 
-        angle = (math.pi / 2) * (step / steps)
-        cos_a = math.cos(angle)
-        sin_a = math.sin(angle)
-        zoom = 1.0 - (1.0 - min_scale) * math.sin(2.0 * angle)
+    left_x_buf = array('h', [0] * height)
+    right_x_buf = array('h', [0] * height)
+
+    left_u = array('i', [0] * height)
+    right_u = array('i', [0] * height)
+    left_v = array('i', [0] * height)
+    right_v = array('i', [0] * height)
+    left_z = array('i', [0] * height)
+    right_z = array('i', [0] * height)
+
+    cos_fn = math.cos
+    sin_fn = math.sin
+    pi_half = math.pi / 2
+    half_w = width / 2
+    half_h = height / 2
+
+    import gc
+    gc.collect()
+
+    for step in range(steps + 1):
+        if step == 0:
+            output[:] = current
+            driver.load_rgb888(output)
+            driver.flip()
+            sleep_ms(delay_ms)
+            continue
+        elif step == steps:
+            output[:] = upcoming
+            driver.load_rgb888(output)
+            driver.flip()
+            sleep_ms(delay_ms)
+            continue
+
+        angle = pi_half * (step / steps)
+
+        cos_a = cos_fn(angle)
+        sin_a = sin_fn(angle)
+        zoom = 1.0 - (1.0 - min_scale) * sin_fn(2.0 * angle)
         zoom_focal = focal_length * zoom
 
-        # Rotate cube vertices around Y axis
+        v_idx = 0
+        for i in range(8):
+            vertex = cube_vertices[i]
+            x = vertex[0]
+            y = vertex[1]
+            z = vertex[2]
 
-        projected = []
-        for x, y, z in cube_vertices:
             rx = x * cos_a + z * sin_a
             ry = y
             rz = -x * sin_a + z * cos_a + z_offset
 
-            projected.append(project_vertex(rx, ry, rz, zoom_focal, width, height))
+            sz = zoom_focal / rz
 
-        for i in range(len(out)):
-            out[i] = 0
+            proj_coords[v_idx] = int(round(half_w + (rx * sz * half_w)))
+            proj_coords[v_idx + 1] = int(round(half_h + (ry * sz * half_h)))
+            proj_depths[i] = int(rz * 256.0)
+            v_idx += 2
 
-        # Draw projected vertices as white dots
-        for point in projected:
-            if point is None:
-                continue
-            px, py = point
-            if 0 <= px < width and 0 <= py < height:
-                idx = py * row_bytes + px * 3
-                out[idx] = 0xFF
-                out[idx + 1] = 0xFF
-                out[idx + 2] = 0xFF
+        zero_canvas_viper(out, len(out))
+
+        if step < (steps // 2):
+            draw_perspective_quad(out, width, height, row_bytes,
+                                  proj_coords[2],  proj_coords[3],
+                                  proj_coords[10], proj_coords[11],
+                                  proj_coords[12], proj_coords[13],
+                                  proj_coords[4],  proj_coords[5],
+                                  proj_depths[1],  proj_depths[5], proj_depths[6], proj_depths[2],
+                                  upcoming, left_x_buf, right_x_buf,
+                                  left_u, right_u, left_v, right_v, left_z, right_z)
+
+            draw_perspective_quad(out, width, height, row_bytes,
+                                  proj_coords[0], proj_coords[1],
+                                  proj_coords[2], proj_coords[3],
+                                  proj_coords[4], proj_coords[5],
+                                  proj_coords[6], proj_coords[7],
+                                  proj_depths[0], proj_depths[1], proj_depths[2], proj_depths[3],
+                                  current, left_x_buf, right_x_buf,
+                                  left_u, right_u, left_v, right_v, left_z, right_z)
+        else:
+            draw_perspective_quad(out, width, height, row_bytes,
+                                  proj_coords[0], proj_coords[1],
+                                  proj_coords[2], proj_coords[3],
+                                  proj_coords[4], proj_coords[5],
+                                  proj_coords[6], proj_coords[7],
+                                  proj_depths[0], proj_depths[1], proj_depths[2], proj_depths[3],
+                                  current, left_x_buf, right_x_buf,
+                                  left_u, right_u, left_v, right_v, left_z, right_z)
+
+            draw_perspective_quad(out, width, height, row_bytes,
+                                  proj_coords[2],  proj_coords[3],
+                                  proj_coords[10], proj_coords[11],
+                                  proj_coords[12], proj_coords[13],
+                                  proj_coords[4],  proj_coords[5],
+                                  proj_depths[1],  proj_depths[5], proj_depths[6], proj_depths[2],
+                                  upcoming, left_x_buf, right_x_buf,
+                                  left_u, right_u, left_v, right_v, left_z, right_z)
 
         driver.load_rgb888(output)
         driver.flip()
         sleep_ms(delay_ms)
 
 
-
-
-
-
-# TODO: this is interesting 
+# TODO: this is interesting
 def iter_pixels(width: int, height: int, seed: int):
     total = width * height
     step = ((seed << 1) | 1) % total
@@ -534,7 +647,8 @@ def iter_pixels(width: int, height: int, seed: int):
         yield x, y
         idx = (idx + step) % total
 
-def noise_transtition(
+
+def noise_transition(
     driver: Hub75Driver,
     current: bytearray,
     upcoming: bytearray,
@@ -555,7 +669,7 @@ def noise_transtition(
             copy_pixel(out, cur, row_bytes, x, y)
             if check_pixel_equal(cur, nxt, row_bytes, x, y):
                 unchanged_pixels += 1
-    
+
     total = width * height
     pixels_per_frame = max(1, (total - unchanged_pixels) // max(1, steps))
     pixels_changed = 0
@@ -579,7 +693,6 @@ def noise_transtition(
     driver.flip()
 
 
-
 TRANSITIONS = {
     "slide": slide_transition,
     "diagonal": diagonal_slide_transition,
@@ -591,7 +704,5 @@ TRANSITIONS = {
     "wave": wave_slide_transition,
     "slice": slice_shuffle_transition,
     "cube": cube_transition,
-    "noise": noise_transtition
+    "noise": noise_transition
 }
-
-

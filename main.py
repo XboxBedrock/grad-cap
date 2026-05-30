@@ -2,13 +2,15 @@ transition_buffer = bytearray(64*64*3)
 buffer_1 = bytearray(64*64*3)
 buffer_2 = bytearray(64*64*3)
 
-import gc
-from time import sleep_ms
-from machine import Pin
-import ujson
-from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
-from image import Slideshow
-from transtitions import TRANSITIONS
+def bit_length(n: int) -> int:
+    length = 0
+    while n > 0:
+        n >>= 1
+        length += 1
+    return length
+
+# Global driver
+driver = None
 
 # CONFIGURATION
 
@@ -45,19 +47,6 @@ DATA_FREQUENCY = 20_000_000
 SPIN_SPEED = 7
 WARP_AMOUNT = 12
 
-# GLOBAL STATE
-
-# Global driver
-driver = None
-
-
-def bit_length(n: int) -> int:
-    length = 0
-    while n > 0:
-        n >>= 1
-        length += 1
-    return length
-
 def _init():
     global driver
     if driver is not None:
@@ -76,6 +65,20 @@ def _init():
         data_frequency=DATA_FREQUENCY
     )
     print("Ready!")
+
+from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
+from machine import Pin
+_init()
+
+import gc
+from time import sleep_ms
+
+import ujson
+
+from image import Slideshow
+from transtitions import TRANSITIONS
+
+
 
 
 def brightness(value: float | None = None):
@@ -140,9 +143,6 @@ def refresh_rate(target_refresh_rate: float | None = None):
         actual = driver.set_target_refresh_rate(target_refresh_rate)
         print(f"Refresh rate set to {actual:.1f} Hz")
 
-
-
-_init()
 gamma(gamma_module.SRGB())
 assert driver is not None
 

@@ -3,15 +3,19 @@ import os
 
 
 class Image:
-    def __init__(self, path: str, frame_time: int):
+    def __init__(self, path: str, frame_time: int, transition: str | None = None):
         self.path = path
         self.frame_time = frame_time
         self.frame_size = os.stat(path)[6]
+        self.transition = transition
 
     def load_into(self, buffer: bytearray) -> int:
         with open(self.path, "rb") as f:
             view = memoryview(buffer)[:self.frame_size]
             return f.readinto(view)
+
+    def load_preview(self, buffer: bytearray) -> int:
+        return self.load_into(buffer)
 
     def is_complete(self) -> bool:
         return True
@@ -20,8 +24,15 @@ class Image:
         pass
 
 class GifImage(Image):
-    def __init__(self, path: str, frame_count: int, frame_delay: int, repeat: int = 1):
-        super().__init__(path, frame_delay)
+    def __init__(
+        self,
+        path: str,
+        frame_count: int,
+        frame_delay: int,
+        repeat: int = 1,
+        transition: str | None = None,
+    ):
+        super().__init__(path, frame_delay, transition)
         self.frame_count = frame_count
         self.frame_delay = frame_delay
         self.repeat = max(1, repeat)
@@ -48,6 +59,11 @@ class GifImage(Image):
                     self._file.seek(0)
 
         return bytes_read
+
+    def load_preview(self, buffer: bytearray) -> int:
+        with open(self.path, "rb") as f:
+            view = memoryview(buffer)[:self.frame_size]
+            return f.readinto(view)
     
     def unload(self):
         if self._file is not None:
@@ -61,13 +77,22 @@ class GifImage(Image):
 
 
 class Slideshow:
-    def __init__(self, jsonData: list[dict]):
+    def __init__(self, jsonData: list[dict], working_buffer: bytearray, upcoming_buffer: bytearray):
         self.images = []
         self.counter = -1
         self.current = None
+        self.current_index = None
+        self.upcoming = None
+        self.upcoming_index = None
         for item in jsonData:
             if item["type"] == "image":
-                self.images.append(Image(f"binaries/{item['file']}.bin", item["frame_time"]))
+                self.images.append(
+                    Image(
+                        f"binaries/{item['file']}.bin",
+                        item["frame_time"],
+                        item.get("transition"),
+                    )
+                )
             elif item["type"] == "gif":
                 self.images.append(
                     GifImage(
@@ -75,25 +100,43 @@ class Slideshow:
                         item["frame_count"],
                         item["frame_delay"],
                         item.get("repeat", 1),
+                        item.get("transition"),
                     )
                 )
 
         self.buffer_size = max(image.frame_size for image in self.images)
-        self.buffer = bytearray(self.buffer_size)
+        self.working_buffer = working_buffer
+        self.upcoming_buffer = upcoming_buffer
+        self.buffer = self.working_buffer
     
     def _fetch_next(self) -> Image | GifImage:
         self.counter = (self.counter + 1) % len(self.images)
         gc.collect()
         return self.images[self.counter]
 
+    def _prepare_upcoming(self):
+        if self.current_index is None:
+            return
+        next_index = (self.current_index + 1) % len(self.images)
+        if self.upcoming_index == next_index:
+            return
+
+        self.upcoming_index = next_index
+        self.upcoming = self.images[self.upcoming_index]
+        self.upcoming.load_preview(self.upcoming_buffer)
+
     def next(self) -> Image | GifImage:
         if self.current is None:
             self.current = self._fetch_next()
+            self.current_index = self.counter
 
-        self.current.load_into(self.buffer)
+        self.current.load_into(self.working_buffer)
+        current_image = self.current
+
+        self._prepare_upcoming()
 
         if self.current.is_complete():
             self.current.unload()
             self.current = None
 
-        return self.images[self.counter]
+        return current_image

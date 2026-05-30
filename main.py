@@ -1,13 +1,14 @@
-import _thread
+transition_buffer = bytearray(64*64*3)
+buffer_1 = bytearray(64*64*3)
+buffer_2 = bytearray(64*64*3)
+
 import gc
-import math
-import micropython
 from time import sleep_ms
 from machine import Pin
 import ujson
 from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
-from hub75.effects import render_plasma_frame, render_fire_frame, render_spiral_frame, render_balatro_frame
 from image import Slideshow
+from transtitions import TRANSITIONS
 
 # CONFIGURATION
 
@@ -142,18 +143,38 @@ def refresh_rate(target_refresh_rate: float | None = None):
 
 
 _init()
+gamma(gamma_module.SRGB())
 assert driver is not None
 
-gc.collect()
+print(gc.mem_free(), "bytes free before loading images")
 
 with  open("images.json", "r") as f:
     config = ujson.load(f)
 
-ss = Slideshow(config)
+
+
+ss = Slideshow(config, buffer_1, buffer_2)
+
+gc.collect()
+
+print(gc.mem_free(), "bytes free before loading images")
 
 while True:
     image = ss.next()
-    driver.load_rgb888(ss.buffer)
+    driver.load_rgb888(ss.working_buffer)
     driver.flip()
     sleep_ms(image.frame_time)
+
+    transition = getattr(image, "transition", None)
+    if transition and ss.upcoming is not None and ss.current is None:
+        effect = TRANSITIONS.get(transition)
+        if effect is not None:
+            effect(
+                driver,
+                ss.working_buffer,
+                ss.upcoming_buffer,
+                transition_buffer,
+                WIDTH,
+                HEIGHT,
+            )
 

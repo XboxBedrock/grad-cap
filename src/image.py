@@ -29,53 +29,83 @@ class ScrollingImage(Image):
         path: str,
         frame_time: int,
         scroll_speed: float,
+        display_width: int = 64,
+        display_height: int = 64,
         transition: str | None = None,
     ):
         super().__init__(path, frame_time, transition)
         self.scroll_speed = scroll_speed
         self._scroll_pos = 0.0
+        self._scroll_total = 0.0
+        self._file = None
 
-        pixel_count = self.frame_size // 3
-        width = int(math.sqrt(pixel_count))
-        if width <= 0:
-            width = 1
-        height = pixel_count // width
-        if width * height * 3 != self.frame_size:
-            height = self.frame_size // (width * 3)
+        # Preserve full source size, but set frame_size to the display buffer size.
+        self.source_size = self.frame_size
+        self.display_width = display_width
+        self.display_height = display_height
+        self.frame_size = self.display_width * self.display_height * 3
 
-        self.width = width
-        self.height = height
-        self.row_bytes = self.width * 3
+        self.source_width = self.source_size // (self.display_height * 3)
+        self.source_height = self.display_height
+
+        self.source_row_bytes = self.source_width * 3
+        self.display_row_bytes = self.display_width * 3
 
     def _load_at_offset(self, buffer: bytearray, offset: int) -> int:
         mv = memoryview(buffer)
-        offset_bytes = (offset % self.width) * 3
+        offset_bytes = (offset % self.source_width) * 3
 
-        with open(self.path, "rb") as f:
-            for y in range(self.height):
-                row_start = y * self.row_bytes
-                dst = row_start
-                if offset_bytes == 0:
-                    f.seek(row_start)
-                    f.readinto(mv[dst:dst + self.row_bytes])
-                else:
-                    f.seek(row_start + offset_bytes)
-                    first_len = self.row_bytes - offset_bytes
-                    f.readinto(mv[dst:dst + first_len])
-                    f.seek(row_start)
-                    f.readinto(mv[dst + first_len:dst + self.row_bytes])
+        if self._file is None:
+            self._file = open(self.path, "rb")
+
+        f = self._file
+        for y in range(self.display_height):
+            src_row_start = y * self.source_row_bytes
+            dst_row_start = y * self.display_row_bytes
+            if offset_bytes == 0:
+                f.seek(src_row_start)
+                f.readinto(mv[dst_row_start:dst_row_start + self.display_row_bytes])
+            else:
+                f.seek(src_row_start + offset_bytes)
+                first_len = min(self.source_row_bytes - offset_bytes, self.display_row_bytes)
+                f.readinto(mv[dst_row_start:dst_row_start + first_len])
+
+                remaining = self.display_row_bytes - first_len
+                if remaining > 0:
+                    f.seek(src_row_start)
+                    f.readinto(mv[dst_row_start + first_len:dst_row_start + self.display_row_bytes])
 
         return self.frame_size
 
     def load_into(self, buffer: bytearray, dt_ms: int = 0) -> int:
-        offset = int(self._scroll_pos) % self.width
+        offset = int(self._scroll_pos)
+        if offset >= self.source_width:
+            offset = self.source_width - 1
+        if offset < 0:
+            offset = 0
         bytes_read = self._load_at_offset(buffer, offset)
-        self._scroll_pos += self.scroll_speed * (dt_ms / 1000.0)
+        delta = self.scroll_speed * (dt_ms / 1000.0)
+        self._scroll_pos += delta
+        self._scroll_total += delta
         return bytes_read
 
     def load_preview(self, buffer: bytearray) -> int:
-        offset = int(self._scroll_pos) % self.width
+        offset = int(self._scroll_pos)
+        if offset >= self.source_width:
+            offset = self.source_width - 1
+        if offset < 0:
+            offset = 0
         return self._load_at_offset(buffer, offset)
+
+    def is_complete(self) -> bool:
+        return self._scroll_total >= self.source_width - self.display_width
+
+    def unload(self):
+        if self._file is not None:
+            self._file.close()
+            self._file = None
+        self._scroll_pos = 0.0
+        self._scroll_total = 0.0
 
 class GifImage(Image):
     def __init__(
@@ -132,7 +162,14 @@ class GifImage(Image):
 
 
 class Slideshow:
-    def __init__(self, jsonData: list[dict], working_buffer: bytearray, upcoming_buffer: bytearray):
+    def __init__(
+        self,
+        jsonData: list[dict],
+        working_buffer: bytearray,
+        upcoming_buffer: bytearray,
+        display_width: int = 64,
+        display_height: int = 64,
+    ):
         self.images = []
         self.counter = -1
         self.current = None
@@ -154,6 +191,8 @@ class Slideshow:
                         f"binaries/{item['file']}.bin",
                         item.get("frame_time", 0),
                         item["scroll_speed"],
+                        display_width,
+                        display_height,
                         item.get("transition"),
                     )
                 )
@@ -193,6 +232,7 @@ class Slideshow:
         if self.current is None:
             self.current = self._fetch_next()
             self.current_index = self.counter
+            dt_ms = 0
 
         self.current.load_into(self.working_buffer, dt_ms)
         current_image = self.current

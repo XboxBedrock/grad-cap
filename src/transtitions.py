@@ -293,7 +293,6 @@ def slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
     out_ptr = out
     cur_ptr = cur
     nxt_ptr = nxt
@@ -410,17 +409,24 @@ def bands_slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
     out_ptr = out
     cur_ptr = cur
     nxt_ptr = nxt
 
-    for step in range(1, steps + 1):
+    band_count = (height + band_height - 1) // band_height
+    total_steps = steps + (band_count - 1) * band_stagger
+    if total_steps <= 0:
+        total_steps = 1
+    scaled_delay = (delay_ms * steps) // total_steps
+    if scaled_delay <= 0:
+        scaled_delay = 1
+
+    for step in range(1, total_steps + 1):
         viper_bands_frame(out_ptr, cur_ptr, nxt_ptr, width, height, step, steps, band_height, band_stagger)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        sleep_ms(scaled_delay)
 
 
 @micropython.native
@@ -437,20 +443,26 @@ def spiral_slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
-    max_ring = min(width, height) // 2
-    out_ptr = out
-    cur_ptr = cur
-    nxt_ptr = nxt
 
-    for step in range(1, steps + 1):
-        ring_cutoff = (max_ring * step) // steps
-        offset = (width * step) // steps
-        viper_spiral_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset, ring_cutoff)
+    output[:] = current
 
-        driver.load_rgb888(output)
-        driver.flip()
-        sleep_ms(delay_ms)
+    total = width * height
+    pixels_per_frame = max(1, total // max(1, steps))
+    pixels_changed = 0
+
+    for idx in iter_spiral_offsets(width, height):
+        out[idx] = nxt[idx]
+        out[idx + 1] = nxt[idx + 1]
+        out[idx + 2] = nxt[idx + 2]
+        pixels_changed += 1
+
+        if pixels_changed % pixels_per_frame == 0:
+            driver.load_rgb888(output)
+            driver.flip()
+            sleep_ms(delay_ms)
+
+    driver.load_rgb888(output)
+    driver.flip()
 
 
 @micropython.native
@@ -825,6 +837,32 @@ def iter_pixels(width: int, height: int, seed: int):
         y = idx // width
         yield x, y
         idx = (idx + step) % total
+
+
+def iter_spiral_offsets(width: int, height: int):
+    left = 0
+    right = width - 1
+    top = 0
+    bottom = height - 1
+
+    while left <= right and top <= bottom:
+        for x in range(left, right + 1):
+            yield (top * width + x) * 3
+        top += 1
+
+        for y in range(top, bottom + 1):
+            yield (y * width + right) * 3
+        right -= 1
+
+        if top <= bottom:
+            for x in range(right, left - 1, -1):
+                yield (bottom * width + x) * 3
+            bottom -= 1
+
+        if left <= right:
+            for y in range(bottom, top - 1, -1):
+                yield (y * width + left) * 3
+            left += 1
 
 
 @micropython.native

@@ -22,5 +22,8 @@
         "README.md",
         "**/scripts",
         "**/images"
-    ]
+    ],
+    "micropico.autoConnect": false,
+    "micropico.manualComDevice": "/dev/ttyACM0",
+    "micropico.openOnStart": false
 }

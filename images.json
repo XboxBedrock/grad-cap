@@ -7,16 +7,64 @@
     },
     {
         "type": "image",
-        "file": "grizzly",
+        "file": "scotty",
         "frame_time": 2000,
         "transition": "noise"
     },
-        {
+    {
+        "type": "image",
+        "file": "slabs",
+        "frame_time": 2000,
+        "transition": "slice"
+    },
+    {
+        "type": "image",
+        "file": "scs",
+        "frame_time": 2000,
+        "transition": "spiral"
+    },
+    {
+        "type": "image",
+        "file": "grizzly",
+        "frame_time": 2000,
+        "transition": "slide"
+    },
+    {
+        "type": "image",
+        "file": "qrcode",
+        "frame_time": 2000
+    },
+    {
+        "type": "image",
+        "file": "soviet",
+        "frame_time": 100
+    },
+    {
+        "type": "gif",
+        "file": "rickroll",
+        "frame_delay": 100,
+        "frame_count": 13,
+        "repeat": 3,
+        "transition": "cube"
+    },
+    {
         "type": "gif",
         "file": "nyan-cat",
         "frame_delay": 100,
         "frame_count": 12,
         "repeat": 4,
-        "transition": "curtain"
+        "transition": "bands"
+    },
+    {
+        "type": "image",
+        "file": "me",
+        "frame_time": 1500,
+        "transition": "slide"
+    },
+    {
+        "type": "scroll",
+        "file": "work",
+        "scroll_speed": 50,
+        "transition": "slide"
     }
 ]

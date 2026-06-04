@@ -10,6 +10,7 @@ class Image:
         self.transition = transition
 
     def load_into(self, buffer: bytearray, dt_ms: int = 0) -> int:
+        print(f"Loading image: {self.path}")
         with open(self.path, "rb") as f:
             view = memoryview(buffer)[:self.frame_size]
             return f.readinto(view)

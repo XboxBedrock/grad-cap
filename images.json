@@ -27,6 +27,36 @@
         "type": "image",
         "file": "grizzly",
         "frame_time": 2000,
+        "transition": "curtain"
+    },
+    {
+        "type": "image",
+        "file": "tkd",
+        "frame_time": 5000,
+        "transition": "wave"
+    },
+    {
+        "type": "image",
+        "file": "teamusa",
+        "frame_time": 4000,
+        "transition": "diagonal"
+    },
+    {
+        "type": "image",
+        "file": "1516a",
+        "frame_time": 4000,
+        "transition": "slice"
+    },
+    {
+        "type": "image",
+        "file": "robotics",
+        "frame_time": 4000,
+        "transition": "checker"
+    },
+    {
+        "type": "image",
+        "file": "socials",
+        "frame_time": 4000,
         "transition": "slide"
     },
     {

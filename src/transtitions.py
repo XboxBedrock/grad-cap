@@ -1,10 +1,16 @@
 import math
 import micropython
-from time import sleep_ms
+from time import sleep_ms, ticks_ms, ticks_diff, ticks_add
 import urandom as random
 from array import array
 
 from hub75.driver import Hub75Driver
+
+
+def _sleep_until(deadline_ms: int) -> None:
+    remaining = ticks_diff(deadline_ms, ticks_ms())
+    if remaining > 0:
+        sleep_ms(remaining)
 
 
 def check_pixel_equal(current: memoryview, upcoming: memoryview, row_bytes: int, x: int, y: int) -> bool:
@@ -297,13 +303,15 @@ def slide_transition(
     cur_ptr = cur
     nxt_ptr = nxt
 
+    deadline = ticks_ms()
     for step in range(1, steps + 1):
         offset = (width * step) // steps
         viper_slide_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 
 @micropython.native
@@ -325,6 +333,7 @@ def diagonal_slide_transition(
     cur_ptr = cur
     nxt_ptr = nxt
 
+    deadline = ticks_ms()
     for step in range(1, steps + 1):
         off_x = (width * step) // steps
         off_y = (height * step) // steps
@@ -332,7 +341,8 @@ def diagonal_slide_transition(
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 
 @micropython.native
@@ -355,13 +365,15 @@ def split_slide_transition(
     cur_ptr = cur
     nxt_ptr = nxt
 
+    deadline = ticks_ms()
     for step in range(1, steps + 1):
         offset = (width * step) // steps
         viper_split_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 
 @micropython.native
@@ -384,13 +396,15 @@ def checker_slide_transition(
     cur_ptr = cur
     nxt_ptr = nxt
 
+    deadline = ticks_ms()
     for step in range(1, steps + 1):
         offset = (width * step) // steps
         viper_checker_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset, tile)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 
 @micropython.native
@@ -421,12 +435,14 @@ def bands_slide_transition(
     if scaled_delay <= 0:
         scaled_delay = 1
 
+    deadline = ticks_ms()
     for step in range(1, total_steps + 1):
         viper_bands_frame(out_ptr, cur_ptr, nxt_ptr, width, height, step, steps, band_height, band_stagger)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(scaled_delay)
+        deadline = ticks_add(deadline, scaled_delay)
+        _sleep_until(deadline)
 
 
 @micropython.native
@@ -450,6 +466,7 @@ def spiral_slide_transition(
     pixels_per_frame = max(1, total // max(1, steps))
     pixels_changed = 0
 
+    deadline = ticks_ms()
     for idx in iter_spiral_offsets(width, height):
         out[idx] = nxt[idx]
         out[idx + 1] = nxt[idx + 1]
@@ -459,7 +476,8 @@ def spiral_slide_transition(
         if pixels_changed % pixels_per_frame == 0:
             driver.load_rgb888(output)
             driver.flip()
-            sleep_ms(delay_ms)
+            deadline = ticks_add(deadline, delay_ms)
+            _sleep_until(deadline)
 
     driver.load_rgb888(output)
     driver.flip()
@@ -485,13 +503,15 @@ def curtain_slide_transition(
     cur_ptr = cur
     nxt_ptr = nxt
 
+    deadline = ticks_ms()
     for step in range(1, steps + 1):
         offset = (mid * step) // steps
         viper_curtain_frame(out_ptr, cur_ptr, nxt_ptr, width, height, offset)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 
 @micropython.native
@@ -515,12 +535,17 @@ def wave_slide_transition(
     cur_ptr = cur
     nxt_ptr = nxt
 
-    for step in range(1, steps + 1):
+    max_delay = max(0, (wave_period - 1) * wave_delay)
+    total_steps = steps + max_delay
+
+    deadline = ticks_ms()
+    for step in range(1, total_steps + 1):
         viper_wave_frame(out_ptr, cur_ptr, nxt_ptr, width, height, step, steps, wave_period, wave_delay)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 
 @micropython.native
@@ -556,13 +581,15 @@ def slice_shuffle_transition(
     cur_ptr = cur
     nxt_ptr = nxt
 
+    deadline = ticks_ms()
     for step_index in range(1, steps + 1):
         threshold = (slice_count * step_index) // steps
         viper_slice_frame(out_ptr, cur_ptr, nxt_ptr, width, height, slice_width, threshold, rank_buf)
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 # Start of cube transtition
 
@@ -708,7 +735,7 @@ def zero_canvas_viper(out_ptr: ptr8, size: int):
 @micropython.native
 def cube_transition(
     driver, current: bytearray, upcoming: bytearray, output: bytearray,
-    width: int, height: int, steps: int = 30, delay_ms: int = 30,
+    width: int, height: int, steps: int = 30, delay_ms: int = 15,
 ):
     out = memoryview(output)
     row_bytes = width * 3
@@ -744,18 +771,21 @@ def cube_transition(
     import gc
     gc.collect()
 
+    deadline = ticks_ms()
     for step in range(steps + 1):
         if step == 0:
             output[:] = current
             driver.load_rgb888(output)
             driver.flip()
-            sleep_ms(delay_ms)
+            deadline = ticks_add(deadline, delay_ms)
+            _sleep_until(deadline)
             continue
         elif step == steps:
             output[:] = upcoming
             driver.load_rgb888(output)
             driver.flip()
-            sleep_ms(delay_ms)
+            deadline = ticks_add(deadline, delay_ms)
+            _sleep_until(deadline)
             continue
 
         angle = pi_half * (step / steps)
@@ -824,10 +854,11 @@ def cube_transition(
 
         driver.load_rgb888(output)
         driver.flip()
-        sleep_ms(delay_ms)
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
 
 
-# TODO: this is interesting
+#TODO: this is interesting
 def iter_pixels(width: int, height: int, seed: int):
     total = width * height
     step = ((seed << 1) | 1) % total
@@ -888,6 +919,7 @@ def noise_transition(
     pixels_changed = 0
     seed = random.getrandbits(16)
 
+    deadline = ticks_ms()
     for x, y in iter_pixels(width, height, seed):
         if check_pixel_equal(out, nxt, row_bytes, x, y):
             continue
@@ -898,7 +930,8 @@ def noise_transition(
         if pixels_changed % pixels_per_frame == 0:
             driver.load_rgb888(output)
             driver.flip()
-            sleep_ms(delay_ms)
+            deadline = ticks_add(deadline, delay_ms)
+            _sleep_until(deadline)
 
         if pixels_changed + unchanged_pixels >= total:
             break

@@ -66,6 +66,8 @@ def _init():
     )
     print("Ready!")
 
+import networking
+
 from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
 from machine import Pin
 _init()
@@ -73,11 +75,20 @@ _init()
 from transtitions import TRANSITIONS
 
 import gc
-from time import sleep_ms, ticks_ms, ticks_diff
+from time import sleep_ms, ticks_ms, ticks_diff, ticks_add
 
 import ujson
 
 from image import Slideshow
+
+net_config = None
+try:
+    with open("config.json", "r") as f:
+        net_config = ujson.load(f)
+except OSError as e:
+    print("config.json read failed:", e)
+
+networking.start(net_config)
 
 
 
@@ -153,8 +164,6 @@ print(gc.mem_free(), "bytes free before loading images")
 with  open("images.json", "r") as f:
     config = ujson.load(f)
 
-
-
 ss = Slideshow(config, buffer_1, buffer_2)
 
 gc.collect()
@@ -162,6 +171,8 @@ gc.collect()
 print(gc.mem_free(), "bytes free before loading images")
 
 last_tick = ticks_ms()
+last_image_path = None
+next_frame_ms = ticks_ms()
 
 while True:
     now = ticks_ms()
@@ -169,12 +180,26 @@ while True:
     last_tick = now
 
     image = ss.next(dt_ms)
+    image_path = getattr(image, "path", None)
+
+    net = False
+    if image_path and image_path != last_image_path:
+        print("Now showing:", image_path)
+        last_image_path = image_path
+        next_frame_ms = ticks_ms()
+        net = True
+
     driver.load_rgb888(ss.working_buffer)
     driver.flip()
-    if image.frame_time > 0:
-        sleep_ms(image.frame_time)
-    else:
-        sleep_ms(10)
+
+    if net:
+        networking.send_image(image_path)
+    
+    frame_delay = image.frame_time if image.frame_time > 0 else 10
+    next_frame_ms = ticks_add(next_frame_ms, frame_delay)
+    remaining = ticks_diff(next_frame_ms, ticks_ms())
+    if remaining > 0:
+        sleep_ms(remaining)
 
     transition = getattr(image, "transition", None)
     if transition and ss.upcoming is not None and ss.current is None:
@@ -188,3 +213,4 @@ while True:
                 WIDTH,
                 HEIGHT,
             )
+            next_frame_ms = ticks_ms()

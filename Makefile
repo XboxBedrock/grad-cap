@@ -7,7 +7,7 @@ SRC_FILES = $(wildcard $(SRC_DIR)/*.py)
 MPY_FILES = $(patsubst $(SRC_DIR)/%.py, $(BUILD_DIR)/%.mpy, $(SRC_FILES))
 
 # Static assets 
-STATIC_FILES = images.json main.py
+STATIC_FILES = images.json imagetest.json config.json main.py 
 STATIC_DIRS = lib binaries
 
 .PHONY: all compile upload clean test image gif
@@ -17,7 +17,7 @@ all: compile upload
 	mpremote reset
 
 test: compile upload
-	mpremote run main.py + resume
+	mpremote run main.py
 
 # Rule to compile src/*.py to out/*.mpy
 $(BUILD_DIR)/%.mpy: $(SRC_DIR)/%.py

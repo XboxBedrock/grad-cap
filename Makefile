@@ -1,4 +1,3 @@
-PORT = /dev/ttyACM0
 BUILD_DIR = out
 SRC_DIR = src
 
@@ -27,7 +26,7 @@ $(BUILD_DIR)/%.mpy: $(SRC_DIR)/%.py
 compile: $(MPY_FILES)
 
 upload: compile
-	@echo "Connecting to board on $(PORT)..."
+	@echo "Connecting to board..."
 	@# 1. Upload compiled .mpy files from out/ directly to root filesystem
 	@for file in $(MPY_FILES); do \
 		mpremote cp $$file :$$(basename $$file); \
@@ -50,7 +49,7 @@ clean:
 	rm -rf $(BUILD_DIR)
 
 ifneq ($(filter $(firstword $(MAKECMDGOALS)),image gif),)
-  # Isolate all words after 'run'
+  # Isolate all words after 'image' or 'gif'
   RUN_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
   # Turn those extra words into do-nothing targets
   $(eval $(RUN_ARGS):;@:)

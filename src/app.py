@@ -17,11 +17,12 @@ driver = None
 WIDTH = 64
 HEIGHT = 64
 
-# GPIO configuration copied from RGBMatrix(...)
-# rgb_pins: GP2, GP3, GP4, GP5, GP8, GP9  -> base data pin = 2
-# clock_pin: GP11, latch_pin: GP12        -> base clock pin = 11
-# output_enable_pin: GP13                 -> OE = 13
-# addr_pins: GP10, GP16, GP18, GP20, GP22 -> base address pin = 10
+# GPIO wiring (each group must be contiguous)
+# R1, G1, B1, R2, G2, B2 -> GP2-GP7
+# CLK, LAT               -> GP11, GP12
+# OE                     -> GP13
+# A, B, C, D, E          -> GP16-GP20
+
 # First GPIO pin index for pixel data (R1)
 # Requires 6 contiguous pins for R1, G1, B1, R2, G2, B2
 BASE_DATA_PIN = 2
@@ -35,17 +36,13 @@ OUTPUT_ENABLE_PIN = 13
 
 # First GPIO pin index for address lines (A)
 # Requires contiguous pins for each address line
-# This setup expects 5 address pins starting at GPIO 10
+# This setup expects 5 address pins starting at GPIO 16
 BASE_ADDRESS_PIN = 16
 
 # Speed of the data sent to the panel
 # Different panels have different maximum speeds, this value can be adjusted as needed
 # Artifacting will occur if the speed is too high
 DATA_FREQUENCY = 20_000_000
-
-# Adjustable parameters to control effects
-SPIN_SPEED = 7
-WARP_AMOUNT = 12
 
 def _init():
     global driver
@@ -70,7 +67,7 @@ from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
 from machine import Pin
 _init()
 
-from transtitions import TRANSITIONS
+from transitions import TRANSITIONS
 
 import gc
 from time import sleep_ms, ticks_ms, ticks_diff, ticks_add
@@ -141,7 +138,6 @@ def refresh_rate(target_refresh_rate: float | None = None):
         actual = driver.set_target_refresh_rate(target_refresh_rate)
         print(f"Refresh rate set to {actual:.1f} Hz")
 
-#gamma(gamma_module.Power(2.2))
 brightness(1)
 assert driver is not None
 

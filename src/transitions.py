@@ -154,38 +154,6 @@ def viper_bands_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, h
 
 
 @micropython.viper
-def viper_spiral_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, offset: int, ring_cutoff: int):
-    row_bytes = width * 3
-    for y in range(height):
-        row_base = y * row_bytes
-        for x in range(width):
-            ring = x
-            if y < ring:
-                ring = y
-            if (width - 1 - x) < ring:
-                ring = width - 1 - x
-            if (height - 1 - y) < ring:
-                ring = height - 1 - y
-
-            dst = row_base + x * 3
-            if ring < ring_cutoff:
-                if x + offset < width:
-                    src = row_base + (x + offset) * 3
-                    out_ptr[dst] = cur_ptr[src]
-                    out_ptr[dst + 1] = cur_ptr[src + 1]
-                    out_ptr[dst + 2] = cur_ptr[src + 2]
-                else:
-                    src = row_base + (x - (width - offset)) * 3
-                    out_ptr[dst] = nxt_ptr[src]
-                    out_ptr[dst + 1] = nxt_ptr[src + 1]
-                    out_ptr[dst + 2] = nxt_ptr[src + 2]
-            else:
-                out_ptr[dst] = nxt_ptr[dst]
-                out_ptr[dst + 1] = nxt_ptr[dst + 1]
-                out_ptr[dst + 2] = nxt_ptr[dst + 2]
-
-
-@micropython.viper
 def viper_curtain_frame(out_ptr: ptr8, cur_ptr: ptr8, nxt_ptr: ptr8, width: int, height: int, offset: int):
     row_bytes = width * 3
     mid = width // 2
@@ -328,7 +296,6 @@ def diagonal_slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
     out_ptr = out
     cur_ptr = cur
     nxt_ptr = nxt
@@ -359,8 +326,6 @@ def split_slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
-    mid = height // 2
     out_ptr = out
     cur_ptr = cur
     nxt_ptr = nxt
@@ -391,7 +356,6 @@ def checker_slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
     out_ptr = out
     cur_ptr = cur
     nxt_ptr = nxt
@@ -456,7 +420,6 @@ def spiral_slide_transition(
     steps: int = 64,
     delay_ms: int = 20,
 ):
-    cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
 
@@ -497,7 +460,6 @@ def curtain_slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
     mid = width // 2
     out_ptr = out
     cur_ptr = cur
@@ -530,7 +492,6 @@ def wave_slide_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
     out_ptr = out
     cur_ptr = cur
     nxt_ptr = nxt
@@ -563,7 +524,6 @@ def slice_shuffle_transition(
     cur = memoryview(current)
     nxt = memoryview(upcoming)
     out = memoryview(output)
-    row_bytes = width * 3
     slice_count = max(1, width // slice_width)
     order = [0] * slice_count
     rank = [0] * slice_count
@@ -634,11 +594,11 @@ def viper_pixel_span_correct(out_ptr: ptr8, width: int, height: int, row_bytes: 
             if z <= 0:
                 z = 1
 
-            # z>> 1 rounding bias
+            # z >> 1 rounds to nearest instead of truncating
             tx = ((u << 8) + (z >> 1)) // z
             ty = ((v << 8) + (z >> 1)) // z
 
-            # don't go out of bounds
+            # Clamp to the source image
             if tx < 0:
                 tx = 0
             if tx >= width:

@@ -1,6 +1,5 @@
 import gc
 import os
-import math
 
 class Image:
     def __init__(self, path: str, frame_time: int, transition: str | None = None):
@@ -47,7 +46,6 @@ class ScrollingImage(Image):
         self.frame_size = self.display_width * self.display_height * 3
 
         self.source_width = self.source_size // (self.display_height * 3)
-        self.source_height = self.display_height
 
         self.source_row_bytes = self.source_width * 3
         self.display_row_bytes = self.display_width * 3
@@ -208,10 +206,8 @@ class Slideshow:
                     )
                 )
 
-        self.buffer_size = max(image.frame_size for image in self.images)
         self.working_buffer = working_buffer
         self.upcoming_buffer = upcoming_buffer
-        self.buffer = self.working_buffer
     
     def _fetch_next(self) -> Image | GifImage:
         self.counter = (self.counter + 1) % len(self.images)

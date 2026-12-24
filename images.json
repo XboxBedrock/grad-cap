@@ -2,67 +2,61 @@
     {
         "type": "image",
         "file": "cmulogo",
-        "frame_time": 2000,
+        "frame_time": 60000,
         "transition": "cube"
     },
     {
         "type": "image",
         "file": "scotty",
-        "frame_time": 2000,
+        "frame_time": 30000,
         "transition": "noise"
     },
     {
         "type": "image",
         "file": "slabs",
-        "frame_time": 2000,
+        "frame_time": 30000,
         "transition": "slice"
     },
     {
         "type": "image",
         "file": "scs",
-        "frame_time": 2000,
+        "frame_time": 30000,
         "transition": "spiral"
     },
     {
         "type": "image",
         "file": "grizzly",
-        "frame_time": 2000,
+        "frame_time": 30000,
         "transition": "curtain"
     },
     {
         "type": "image",
         "file": "tkd",
-        "frame_time": 5000,
+        "frame_time": 20000,
         "transition": "wave"
     },
     {
         "type": "image",
         "file": "teamusa",
-        "frame_time": 4000,
+        "frame_time": 20000,
         "transition": "diagonal"
     },
     {
         "type": "image",
         "file": "1516a",
-        "frame_time": 4000,
-        "transition": "slice"
+        "frame_time": 20000,
+        "transition": "wave"
     },
     {
         "type": "image",
         "file": "robotics",
-        "frame_time": 4000,
-        "transition": "checker"
+        "frame_time": 20000,
+        "transition": "slice"
     },
     {
         "type": "image",
         "file": "socials",
-        "frame_time": 4000,
-        "transition": "slide"
-    },
-    {
-        "type": "image",
-        "file": "qrcode",
-        "frame_time": 2000
+        "frame_time": 15000
     },
     {
         "type": "image",
@@ -74,21 +68,33 @@
         "file": "rickroll",
         "frame_delay": 100,
         "frame_count": 13,
-        "repeat": 3,
-        "transition": "cube"
-    },
-    {
-        "type": "gif",
-        "file": "nyan-cat",
-        "frame_delay": 100,
-        "frame_count": 12,
-        "repeat": 4,
+        "repeat": 5,
         "transition": "bands"
     },
     {
         "type": "image",
         "file": "me",
-        "frame_time": 1500,
+        "frame_time": 10000,
+        "transition": "split"
+    },
+    {
+        "type": "gif",
+        "file": "nyan-cat",
+        "frame_delay": 90,
+        "frame_count": 6,
+        "repeat": 12,
+        "transition": "slide"
+    },
+    {
+        "type": "image",
+        "file": "america",
+        "frame_time": 10000,
+        "transition": "cube"
+    },
+    {
+        "type": "image",
+        "file": "india",
+        "frame_time": 15000,
         "transition": "slide"
     },
     {
@@ -96,5 +102,13 @@
         "file": "work",
         "scroll_speed": 50,
         "transition": "slide"
+    },
+    {
+        "type": "gif",
+        "file": "fireworks",
+        "frame_delay": 100,
+        "frame_count": 10,
+        "repeat": 12,
+        "transition": "fade"
     }
 ]

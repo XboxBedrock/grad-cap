@@ -66,8 +66,6 @@ def _init():
     )
     print("Ready!")
 
-import networking
-
 from hub75 import Hub75Driver, row_addressing, gamma as gamma_module
 from machine import Pin
 _init()
@@ -80,19 +78,6 @@ from time import sleep_ms, ticks_ms, ticks_diff, ticks_add
 import ujson
 
 from image import Slideshow
-
-net_config = None
-try:
-    with open("config.json", "r") as f:
-        net_config = ujson.load(f)
-except OSError as e:
-    print("config.json read failed:", e)
-
-networking.start(net_config)
-
-
-
-
 
 def brightness(value: float | None = None):
     """Get or set display brightness (0.0 - 1.0)."""
@@ -156,7 +141,8 @@ def refresh_rate(target_refresh_rate: float | None = None):
         actual = driver.set_target_refresh_rate(target_refresh_rate)
         print(f"Refresh rate set to {actual:.1f} Hz")
 
-gamma(gamma_module.Power(2.2))
+#gamma(gamma_module.Power(2.2))
+brightness(1)
 assert driver is not None
 
 print(gc.mem_free(), "bytes free before loading images")
@@ -182,18 +168,13 @@ while True:
     image = ss.next(dt_ms)
     image_path = getattr(image, "path", None)
 
-    net = False
     if image_path and image_path != last_image_path:
         print("Now showing:", image_path)
         last_image_path = image_path
         next_frame_ms = ticks_ms()
-        net = True
 
     driver.load_rgb888(ss.working_buffer)
     driver.flip()
-
-    if net:
-        networking.send_image(image_path)
     
     frame_delay = image.frame_time if image.frame_time > 0 else 10
     next_frame_ms = ticks_add(next_frame_ms, frame_delay)

@@ -1,8 +1,0 @@
-{
-  "wifi_ssid": "YourSSID",
-  "wifi_password": "YourPassword",
-  "image_host": "https://example.com",
-  "image_port": 80,
-  "image_path": "/image",
-  "auth_token": "shared-secret-must-match-server-AUTH_TOKEN"
-}

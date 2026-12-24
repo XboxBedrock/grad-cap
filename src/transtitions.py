@@ -293,8 +293,8 @@ def slide_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 64,
+    delay_ms: int = 20,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
@@ -322,8 +322,8 @@ def diagonal_slide_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 64,
+    delay_ms: int = 20,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
@@ -353,8 +353,8 @@ def split_slide_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 64,
+    delay_ms: int = 20,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
@@ -384,8 +384,8 @@ def checker_slide_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 64,
+    delay_ms: int = 20,
     tile: int = 8,
 ):
     cur = memoryview(current)
@@ -453,8 +453,8 @@ def spiral_slide_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 64,
+    delay_ms: int = 20,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
@@ -491,8 +491,8 @@ def curtain_slide_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 64,
+    delay_ms: int = 20,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
@@ -522,8 +522,8 @@ def wave_slide_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 50,
+    delay_ms: int = 20,
     wave_period: int = 8,
     wave_delay: int = 2,
 ):
@@ -557,7 +557,7 @@ def slice_shuffle_transition(
     width: int,
     height: int,
     steps: int = 16,
-    delay_ms: int = 25,
+    delay_ms: int = 80,
     slice_width: int = 4,
 ):
     cur = memoryview(current)
@@ -590,8 +590,6 @@ def slice_shuffle_transition(
         driver.flip()
         deadline = ticks_add(deadline, delay_ms)
         _sleep_until(deadline)
-
-# Start of cube transtition
 
 @micropython.viper
 def viper_pixel_span_correct(out_ptr: ptr8, width: int, height: int, row_bytes: int,
@@ -735,7 +733,7 @@ def zero_canvas_viper(out_ptr: ptr8, size: int):
 @micropython.native
 def cube_transition(
     driver, current: bytearray, upcoming: bytearray, output: bytearray,
-    width: int, height: int, steps: int = 30, delay_ms: int = 15,
+    width: int, height: int, steps: int = 30, delay_ms: int = 40,
 ):
     out = memoryview(output)
     row_bytes = width * 3
@@ -858,7 +856,6 @@ def cube_transition(
         _sleep_until(deadline)
 
 
-#TODO: this is interesting
 def iter_pixels(width: int, height: int, seed: int):
     total = width * height
     step = ((seed << 1) | 1) % total
@@ -904,8 +901,8 @@ def noise_transition(
     output: bytearray,
     width: int,
     height: int,
-    steps: int = 16,
-    delay_ms: int = 25,
+    steps: int = 64,
+    delay_ms: int = 20,
 ):
     cur = memoryview(current)
     nxt = memoryview(upcoming)
@@ -940,7 +937,46 @@ def noise_transition(
     driver.flip()
 
 
+@micropython.viper
+def viper_fade_frame(out_ptr: ptr8, cur_ptr: ptr8, size: int, scale: int):
+    for i in range(size):
+        out_ptr[i] = (int(cur_ptr[i]) * scale) >> 8
+
+
+@micropython.native
+def fade_transition(
+    driver: Hub75Driver,
+    current: bytearray,
+    upcoming: bytearray,
+    output: bytearray,
+    width: int,
+    height: int,
+    steps: int = 64,
+    delay_ms: int = 20,
+    pause_ms: int = 1500,
+):
+    cur = memoryview(current)
+    out = memoryview(output)
+    size = width * height * 3
+
+    deadline = ticks_ms()
+    for step in range(1, steps + 1):
+        scale = 256 - (256 * step) // steps
+        if scale < 0:
+            scale = 0
+        viper_fade_frame(out, cur, size, scale)
+
+        driver.load_rgb888(output)
+        driver.flip()
+        deadline = ticks_add(deadline, delay_ms)
+        _sleep_until(deadline)
+
+    if pause_ms > 0:
+        sleep_ms(pause_ms)
+
+
 TRANSITIONS = {
+    "fade": fade_transition,
     "slide": slide_transition,
     "diagonal": diagonal_slide_transition,
     "split": split_slide_transition,

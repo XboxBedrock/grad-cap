@@ -42,7 +42,7 @@ To mount it, I cut open the lining inside the cap, poked holes through the board
 
 <p align="center">
   <img src="assets/matrix.jpg" alt="The LED matrix mounted on top of the cap" width="300">
-  <img src="assets/inside.jpg" alt="The inside of the cap, showing the zip tie and the two cables" width="300"><br>
+  <img src="assets/inside.jpg" alt="The inside of the cap, showing the two cables" width="300"><br>
   <em>The matrix mounted on the cap, with the cables on the inside</em>
 </p>
 
@@ -56,6 +56,19 @@ Actually driving the LED matrix is handled by the excellent [pi-pico-hub75-drive
 
 There are 12 of these, ranging from a simple slide to a rotating 3D cube. Most of them combine the current and next image pixel by pixel into a third buffer, which is then sent to the display. Doing this in normal Python would be far too slow, so the heaviest loops are written in viper, which compiles to native machine code.
 
+## Additional Media
+
+<p align="center">
+  <img src="assets/cube.gif" alt="The cap rotating from the CMU logo to a grizzly bear using the cube transition" width="360"><br>
+  <em>The 3D cube transition in action</em>
+</p>
+
+<p align="center">
+  <img src="assets/fireworks.jpg" alt="Me holding the cap at sunset while it shows Class of 2026 with fireworks" width="260">
+  <img src="assets/portrait.jpg" alt="The cap showing a photo of my face" width="260">
+  <img src="assets/socials.jpg" alt="The cap showing my GitHub and Instagram usernames" width="260"><br>
+  <em>The animated fireworks at sunset, a photo of me, and my socials</em>
+</p>
 
 ## Thoughts
 
